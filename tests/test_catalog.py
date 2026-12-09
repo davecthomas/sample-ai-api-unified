@@ -2,7 +2,7 @@
 
 from sample_ai_api_unified import catalog
 
-# Engine selector strings accepted by the library's provider registry (4.4.0).
+# Engine selector strings accepted by the library's provider registry (4.10.0).
 VALID_SELECTORS = {
     "completions": {
         "openai",
@@ -26,6 +26,18 @@ VALID_SELECTORS = {
     "videos": {"openai", "google-gemini", "bedrock", "nova", "nova-reel"},
     "voice": {"openai", "google", "azure", "elevenlabs"},
     "speech_to_speech": {"nova-sonic"},
+    "classification": {
+        "openai-decisions",
+        "google-gemini-decisions",
+        "jev",
+        "openai",
+        "openai-responses",
+        "openai-compatible",
+        "claude",
+        "google-gemini",
+        "bedrock",
+        "anthropic",
+    },
 }
 
 

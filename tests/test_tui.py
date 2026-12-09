@@ -48,6 +48,7 @@ async def test_keybindings_navigate(offline_env):
         ("videos", "VideosScreen"),
         ("voice", "VoiceScreen"),
         ("speech_to_speech", "SpeechToSpeechScreen"),
+        ("classification", "ClassificationScreen"),
         ("middleware", "MiddlewareScreen"),
         ("providers", "ProvidersScreen"),
     ],
@@ -1346,3 +1347,118 @@ async def test_speech_screen_needs_python_312(offline_env, monkeypatch):
         await pilot.pause()
         assert "needs Python 99.0 or later" in screen._last_result
         assert not built
+
+
+# ── classification ───────────────────────────────────────────────────
+
+
+def _classify_env(monkeypatch):
+    """Fake classifier and describer; only the Google key (from conftest) is set."""
+    from classify_fakes import FakeClassifier, FakeDescriber
+
+    from sample_ai_api_unified import classify
+
+    # setenv records the original so teardown undoes the screen's own writes.
+    monkeypatch.setenv("CLASSIFIER_ENGINE", "")
+    monkeypatch.setenv("CLASSIFIER_MODEL_NAME", "")
+    for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "TYPESAFE_API_KEY"):
+        monkeypatch.setenv(key, "")
+    client = FakeClassifier()
+    built: list[tuple[str, str]] = []
+
+    def build_classifier(engine, model):
+        built.append((engine, model))
+        return client
+
+    describer = FakeDescriber()
+    monkeypatch.setattr(classify, "build_classifier", build_classifier)
+    monkeypatch.setattr(classify, "build_describer", lambda: describer)
+    classify.clear_description_cache()
+    return client, built, describer
+
+
+def _classification_result(pilot) -> str:
+    from sample_ai_api_unified.tui.screens.classification import ClassificationScreen
+
+    return pilot.app.query_one(ClassificationScreen)._last_result
+
+
+async def test_classification_screen_shows_the_case_before_running(offline_env, monkeypatch):
+    _classify_env(monkeypatch)
+    async with SampleApp().run_test(size=(140, 50)) as pilot:
+        pilot.app.show_screen("classification")
+        await _wait_for(pilot, lambda: "Which decade said it?" in _classification_result(pilot))
+        text = _classification_result(pilot)
+        assert "Options: 1920s, 1960s, 1980s, 2000s, 2020s" in text
+        assert "speakeasy" in text
+
+
+async def test_classification_screen_picks_an_engine_and_classifies(offline_env, monkeypatch):
+    client, built, _ = _classify_env(monkeypatch)
+    async with SampleApp().run_test(size=(140, 50)) as pilot:
+        pilot.app.show_screen("classification")
+        await pilot.pause()
+        await pilot.click("#classify")
+        await _wait_for(pilot, lambda: "answered" in _classification_result(pilot))
+        text = _classification_result(pilot)
+    assert built == [("google-gemini-decisions", "gemini-decision-1")]
+    assert os.environ["CLASSIFIER_ENGINE"] == "google-gemini-decisions"
+    assert "1920s" in text and "90%" in text
+    assert len(client.calls) == 6
+
+
+async def test_classification_screen_classifies_typed_text(offline_env, monkeypatch):
+    client, _, _ = _classify_env(monkeypatch)
+    async with SampleApp().run_test(size=(140, 50)) as pilot:
+        pilot.app.show_screen("classification")
+        await pilot.pause()
+        pilot.app.query_one("#own-text", Input).value = "Totally tubular, dude."
+        await pilot.click("#classify")
+        await _wait_for(pilot, lambda: "answered" in _classification_result(pilot))
+        text = _classification_result(pilot)
+    assert client.calls == [("choice", "Totally tubular, dude.")]
+    assert "your text" in text and "1/1 answered" in text
+
+
+async def test_classification_screen_without_credentials(offline_env, monkeypatch):
+    client, _, _ = _classify_env(monkeypatch)
+    monkeypatch.setenv("GOOGLE_GEMINI_API_KEY", "")
+    async with SampleApp().run_test(size=(140, 50)) as pilot:
+        pilot.app.show_screen("classification")
+        await pilot.pause()
+        await pilot.click("#classify")
+        await _wait_for(pilot, lambda: "No classifier" in _classification_result(pilot))
+    assert client.calls == []
+
+
+async def test_classification_screen_compares_engines(offline_env, monkeypatch):
+    from textual.widgets import Select
+
+    _classify_env(monkeypatch)
+    async with SampleApp().run_test(size=(140, 50)) as pilot:
+        pilot.app.show_screen("classification")
+        await pilot.pause()
+        pilot.app.query_one("#case", Select).value = "sarcasm"
+        await _wait_for(pilot, lambda: "sarcastic" in _classification_result(pilot))
+        await pilot.click("#compare")
+        await _wait_for(pilot, lambda: "Engines agree" in _classification_result(pilot))
+        text = _classification_result(pilot)
+    assert "Engines agree on 5 of 5 items." in text
+    assert "openai-decisions (no OpenAI credentials)" in text
+
+
+async def test_classification_screen_describes_pictures_first(offline_env, monkeypatch):
+    from textual.widgets import Select
+
+    client, _, describer = _classify_env(monkeypatch)
+    async with SampleApp().run_test(size=(140, 50)) as pilot:
+        pilot.app.show_screen("classification")
+        await pilot.pause()
+        pilot.app.query_one("#case", Select).value = "traffic"
+        await _wait_for(pilot, lambda: "described first" in _classification_result(pilot))
+        await pilot.click("#classify")
+        await _wait_for(pilot, lambda: "answered" in _classification_result(pilot))
+        text = _classification_result(pilot)
+    assert describer.calls == 4
+    assert {call[1] for call in client.calls} == {describer.text}
+    assert "seen: Three lamps; the top one is lit red." in text

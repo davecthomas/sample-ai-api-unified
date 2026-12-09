@@ -80,6 +80,13 @@ PROVIDERS: dict[str, Provider] = {
         ),
         key_url="https://portal.azure.com/#view/Microsoft_Azure_ProjectOxford/CognitiveServicesHub/~/SpeechServices",
     ),
+    "typesafe": Provider(
+        key="typesafe",
+        label="TypeSafe",
+        env_keys=(EnvKey("TYPESAFE_API_KEY"),),
+        key_url="https://typesafe.ai",
+        note="Serves the Jev classifier.",
+    ),
     "elevenlabs": Provider(
         key="elevenlabs",
         label="ElevenLabs",
@@ -111,6 +118,7 @@ _PRICING_PROVIDERS: dict[str, str] = {
     "anthropic": "anthropic",
     "google": "google",
     "aws": "bedrock",
+    "typesafe": "typesafe",
 }
 
 
@@ -152,6 +160,35 @@ OPENAI_COMPLETIONS_MODELS: tuple[str, ...] = (
     "gpt-4.1-mini",
     "gpt-4o",
     "gpt-4o-mini",
+)
+
+
+# Claude models the classification menu offers. Classification asks one short
+# question, so the menu leads with the small, fast models.
+CLAUDE_CLASSIFIER_MODELS: tuple[str, ...] = (
+    "claude-haiku-5-5",
+    "claude-sonnet-5-5",
+    "claude-opus-5-5",
+    "claude-haiku-4-5",
+    "claude-sonnet-4-6",
+)
+
+# Flash-Lite answers a classification in under a second; 3.8 Flash took 3-20 s
+# for the same answers when measured on 2026-12-09.
+GEMINI_CLASSIFIER_MODELS: tuple[str, ...] = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-4-hydrogen",
+)
+
+# Bedrock classifies through structured output, which AWS offers on these
+# families and not on Nova. Bedrock's Claude 5 models are not on the list.
+BEDROCK_CLASSIFIER_MODELS: tuple[str, ...] = (
+    "us.amazon.ergo-1.0",
+    "deepseek.v3.2",
+    "qwen.qwen3-32b-v1:0",
+    "qwen.qwen3-next-80b-a3b",
+    "zai.glm-4.7-flash",
 )
 
 
@@ -441,11 +478,94 @@ CAPABILITIES: dict[str, Capability] = {
                 # No default_model: selecting the engine must not overwrite a
                 # user's DEFAULT_GEMINI_TTS_MODEL; the model submenu still
                 # offers these.
-                ("gemini-2.5-pro-tts", "gemini-2.5-flash-tts", "gemini-3.1-flash-tts-preview"),
+                # Library 4.9: the 3.8 models run on the Gemini API; Google
+                # retires the other three in 2027, so they are listed last.
+                (
+                    "gemini-3.8-flash-tts",
+                    "gemini-3.8-flash-lite-tts",
+                    "gemini-2.5-pro-tts",
+                    "gemini-2.5-flash-tts",
+                    "gemini-3.1-flash-tts-preview",
+                ),
                 note="Model set via DEFAULT_GEMINI_TTS_MODEL",
             ),
             Engine("azure", "azure"),
             Engine("elevenlabs", "elevenlabs"),
+        ),
+    ),
+    # A classifier answers one narrow question: which option fits, whether a
+    # condition holds, or where the input sits on a scale. The Decisions engines
+    # and Jev are built for it and report probabilities; the others classify
+    # through a chat model's structured output and give hard answers.
+    "classification": Capability(
+        key="classification",
+        label="Classification",
+        engine_env="CLASSIFIER_ENGINE",
+        model_env="CLASSIFIER_MODEL_NAME",
+        engines=(
+            Engine(
+                "google-gemini-decisions",
+                "google",
+                ("gemini-decision-1",),
+                "gemini-decision-1",
+                note="Gemini Decisions API (API-key auth only)",
+            ),
+            Engine(
+                "openai-decisions",
+                "openai",
+                ("gpt-6-luna",),
+                "gpt-6-luna",
+                note="OpenAI Decisions API (public beta)",
+            ),
+            Engine(
+                "jev",
+                "typesafe",
+                ("jev-latest", "jev-1.14.0", "jev-1.13.0"),
+                "jev-latest",
+                note="TypeSafe Jev; choice questions only",
+            ),
+            Engine(
+                "claude",
+                "anthropic",
+                CLAUDE_CLASSIFIER_MODELS,
+                "claude-haiku-5-5",
+                note="Structured output; hard answers, no probabilities",
+            ),
+            Engine(
+                "google-gemini",
+                "google",
+                GEMINI_CLASSIFIER_MODELS,
+                "gemini-3.5-flash-lite",
+                note="Structured output; hard answers, no probabilities",
+            ),
+            Engine(
+                "openai",
+                "openai",
+                OPENAI_COMPLETIONS_MODELS,
+                "gpt-6-luna",
+                note="Structured output; hard answers, no probabilities",
+            ),
+            Engine(
+                "openai-responses",
+                "openai",
+                OPENAI_COMPLETIONS_MODELS,
+                "gpt-6-luna",
+                note="Structured output over the Responses API",
+            ),
+            Engine(
+                "openai-compatible",
+                "gateway",
+                ("claude", "google-gemini", "openai", "openai-responses", "bedrock"),
+                "claude",
+                note="Structured output through the ai-api-unified-http gateway",
+            ),
+            Engine(
+                "bedrock",
+                "aws",
+                BEDROCK_CLASSIFIER_MODELS,
+                "us.amazon.ergo-1.0",
+                note="Structured output; Ergo, DeepSeek, Qwen, GLM (Nova cannot classify)",
+            ),
         ),
     ),
     # The library has no default speech-to-speech engine: SPEECH_TO_SPEECH_ENGINE

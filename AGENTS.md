@@ -9,7 +9,7 @@ Guide for AI coding agents working in this repository.
 Textual terminal UI (TUI) that calls real providers (OpenAI, Anthropic Claude,
 Google Gemini, AWS Bedrock, Azure, ElevenLabs) through the library's single API.
 Each screen covers one capability: completions, conversations with tool calling,
-structured output, embeddings, image generation, video generation, voice,
+structured output, classification, embeddings, image generation, video generation, voice,
 speech-to-speech, middleware, and providers. The providers screen also sets up model fallback.
 
 It is a demo and a manual test bed for the library, not a library itself.
@@ -26,6 +26,10 @@ It is a demo and a manual test bed for the library, not a library itself.
 - `src/sample_ai_api_unified/speech.py` — the speech-to-speech session loop,
   audio devices, and transcript, kept out of the screen so tests drive them
   with fakes (`tests/speech_fakes.py`)
+- `src/sample_ai_api_unified/classification_cases.py`, `classify.py` — the
+  Classification screen's bundled cases, and the runner that classifies them,
+  describes their pictures, prices each call, and renders the results; tests
+  drive it with fakes (`tests/classify_fakes.py`)
 - `src/sample_ai_api_unified/web.py` — `make serve`, the TUI in a browser tab
 - `env_template` — every setting the app reads, with comments
 

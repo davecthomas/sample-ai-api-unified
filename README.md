@@ -7,22 +7,24 @@ the middleware system at work.
 
 **In one sentence:** a runnable Python sample app showing how one API calls
 OpenAI, Anthropic Claude, Google Gemini, and AWS Bedrock for LLM completions,
-multi-turn conversations with tool calling, structured output, automatic model
-fallback, embeddings, image generation, video generation, text-to-speech, and
-live spoken conversations with Amazon Nova Sonic. It targets ai-api-unified
-4.5, and can also send its completions through the
+multi-turn conversations with tool calling, structured output, classification
+with probabilities, automatic model fallback, embeddings, image generation,
+video generation, text-to-speech, and live spoken conversations with Amazon
+Nova Sonic. It targets ai-api-unified 4.10, and can also send its completions
+through the
 [ai-api-unified-http](https://github.com/davecthomas/ai-api-unified-http)
 gateway (1.41) instead of calling providers directly.
 
 Out of the box, completions run on Anthropic Claude (`claude-opus-5`) with
 Google Gemini (`gemini-3.8-flash`) as the fallback. Embeddings, images, video,
-and voice run on Google, since Anthropic does not offer those, and
-speech-to-speech runs on AWS Bedrock. Change any of it from the Providers
+and voice run on Google, since Anthropic does not offer those. Classification
+runs on Google's Gemini Decisions API, and speech-to-speech runs on AWS
+Bedrock. Change any of it from the Providers
 screen.
 
 The TUI has sidebar navigation, a collapsible observability pane, and modal
 dialogs, with a screen for each capability: completions, structured responses,
-embeddings, image generation, video generation, voice, speech-to-speech,
+classification, embeddings, image generation, video generation, voice, speech-to-speech,
 middleware, and providers/config. On every screen the controls sit at the top, the primary
 action button sits directly below the input it acts on, and the response shows
 in its own scrollable region so long completions are never clipped. Each screen
@@ -38,6 +40,7 @@ expanding it scrolls it into view.
 | Completions | `AIFactory.get_ai_completions_client()`, `send_prompt`, `send_prompt_streaming` (live token streaming), `asend_prompt` on the event loop (gated on `supports_async`), per-call `request_timeout_seconds`, `count_tokens` (Claude/Bedrock provider-side counting), `submit_batch`/`get_batch`/`get_batch_results` (Claude Message Batches), structured per-modality pricing + lifecycle via `capabilities.pricing` and `compute_completion_cost`, system prompts, image description via prompt media params |
 | Conversation | Multi-turn `send_conversation` → `AITurnResult` (text, `finish_reason`, `usage`); a caller-owned tool-use loop with `AITool` + `extend_messages_with_turn` + `build_tool_result_message` (gated on `supports_tool_use`); an async turn via `asend_conversation` on the event loop (gated on `supports_async`); a fail-fast turn with `request_timeout_seconds` + `provider_options` carrying the reserved `retry_policy` override |
 | Structured responses | `AIStructuredPrompt`, `strict_schema_prompt`, `StructuredResponseTokenLimitError` guard rail; native `send_structured_output` / `asend_structured_output` → `AIStructuredOutputResult` (parsed `data`, normalized `finish_reason`, `usage`) gated on `supports_structured_output` and `supports_async`, with observability tags on the call |
+| Classification | `AIFactory.get_ai_classifier_client()`; `classify_choice`, `classify_predicate`, and `classify_score` → `AIClassificationResult` (`choice`, `probability`, `score`, `probabilities`, `confidence`, `usage`, `latency_ms`); the engine's `capabilities` (question kinds, `pricing`); pictures described first through `send_conversation` with `media_part`, since no classifier reads images |
 | Embeddings | `generate_embeddings`, batches, cosine similarity, multimodal embeddings (`gemini-embedding-2`), capabilities descriptor |
 | Image generation | `generate_images` with per-provider properties (aspect ratio, size) |
 | Video generation | Blocking `generate_video`, explicit submit/poll/download job control, frame extraction |
@@ -252,7 +255,8 @@ engine option:
 | Embeddings | `openai` (3 models), `google-gemini` (`gemini-embedding-001`, multimodal `gemini-embedding-2`), `titan` (v1, v2) |
 | Images | `openai` (`gpt-image-2.6`/`2.5` Sunburst and Flare, `gpt-image-2`, `gpt-image-1.5`, `gpt-image-1-mini`), `google-gemini` (`gemini-nano-banana-2.1`, `gemini-3.1-flash-image`, `gemini-3.1-flash-lite-image`, `gemini-3-pro-image`, `gemini-2.5-flash-image`), `nova-canvas` |
 | Videos | `openai` (no models: OpenAI retired Sora on 2026-09-24), `google-gemini` (Developer-API Veo models: `veo-3.1-generate-preview`, `veo-3.1-fast-generate-preview`, `veo-3.1-lite-generate-preview`), `nova-reel` |
-| Voice | `openai`, `google` (Gemini TTS models), `azure`, `elevenlabs` |
+| Classification | `google-gemini-decisions` (`gemini-decision-1`), `openai-decisions` (`gpt-6-luna`, public beta), `jev` (TypeSafe; pick-one questions only), and through structured output `claude`, `google-gemini`, `openai`, `openai-responses`, `openai-compatible`, and `bedrock` (Ergo, DeepSeek, Qwen, GLM) |
+| Voice | `openai`, `google` (`gemini-3.8-flash-tts` by default, `gemini-3.8-flash-lite-tts`, and three Gemini TTS models Google retires in 2027), `azure`, `elevenlabs` |
 | Speech-to-speech | `nova-sonic` (`amazon.nova-2-5-sonic` by default, `amazon.nova-2-sonic-v1:0`) |
 
 Every model menu also takes a custom model name, so new releases are usable
@@ -265,6 +269,54 @@ When a saved model has been retired (an `.env` written by an older build, say
 `gpt-image-1` or an Imagen model), the screen switches it to the engine's
 default before the call and says so. Deprecated models still run until their
 shutdown date and are left alone.
+
+## Classification
+
+A classifier answers one narrow question about an input: which option fits
+(pick one), whether a condition holds (yes / no), or where it sits on an
+ordered scale. The Classification screen asks such questions of bundled cases
+and shows each answer with its probability, latency, and cost:
+
+| Case | Kind | Inputs |
+| --- | --- | --- |
+| Which decade said it? | pick one | slang lines from five eras, and one that mixes them |
+| Where did the money go? | pick one | bank statement rows |
+| Is it sarcastic? | yes / no | product reviews |
+| Page someone at 3 a.m.? | yes / no | log lines |
+| Would a cat knock it off the table? | yes / no | objects on a table |
+| How spicy does it sound? | scale | menu descriptions |
+| How healthy is pump P-7? | scale | sensor readings as JSON |
+| Read the chart | pick one | bar charts (pictures) |
+| What does the signal say? | pick one | traffic signals, one of them out (pictures) |
+| How much fuel is left? | scale | fuel gauges (pictures) |
+| Postcard-worthy? | yes / no | the app's three original sample pictures |
+
+- **Classify** asks the engine shown at the top. With none set, the first
+  Classify picks the first engine you have keys for, starting with
+  `google-gemini-decisions`. **Engine…** and **Model…** change it.
+- **Compare engines** asks the same question of every classifier you have
+  keys for: Gemini Decisions, OpenAI Decisions, Jev, Claude, Gemini, and
+  OpenAI. It shows the engines' answers side by side and how many items they
+  agree on. An engine that cannot answer the question kind, or failed every
+  item (an account out of credits, say), gets one line at the end.
+- Type in the text box to ask the case's question about your own text.
+- **Probabilities.** The Decisions engines and Jev report a probability for
+  each answer. Engines that classify through a chat model's structured
+  output (Claude, Gemini, OpenAI) give a hard answer, marked as such.
+- **Pictures.** No classifier in library 4.10 reads images, so the completions
+  engine describes each picture first (it must accept images: Claude, Gemini,
+  and OpenAI do) and the classifier answers from that description, which the
+  result shows. Each description is asked for observations only, such as bar
+  heights or which lamp is lit, so the classifier makes the call. Descriptions
+  are kept for the session, so re-running a case or comparing engines
+  describes each picture once.
+- **Cost.** The Decisions engines bill input tokens only, at $0.10 per million:
+  a whole case costs about a hundredth of a cent. Describing pictures costs
+  more, about a third of a cent per picture on Claude Opus.
+
+`google-gemini-decisions` needs `GOOGLE_GEMINI_API_KEY` even with
+`GOOGLE_AUTH_METHOD=service_account`, because Vertex AI does not serve the
+Decisions API. `jev` needs `TYPESAFE_API_KEY`.
 
 ## Speech-to-speech
 
@@ -384,6 +436,9 @@ library expects to `config/middleware.yaml`, and points
   screen runs the call with a temporary `api_key` override when
   `GOOGLE_GEMINI_API_KEY` is set (restored afterward); with no key set it says so.
 
+- **Classification says `429 quota_exhausted`**: the provider account has run
+  out of credits. Compare engines shows it once per engine; add credits with
+  the provider, or pick another engine with **Engine…**.
 - **Speech-to-speech hears nothing**: on macOS the app that runs it (your
   terminal, or the one running `make serve`) needs microphone access in System
   Settings > Privacy & Security > Microphone. Without it the mic records

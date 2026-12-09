@@ -13,6 +13,7 @@ from textual.widgets import Footer, Label, ListItem, ListView
 
 from .. import clipboard, envfile, obs, state
 from .screens.base import CapabilityScreen
+from .screens.classification import ClassificationScreen
 from .screens.completions import CompletionsScreen
 from .screens.conversation import ConversationScreen
 from .screens.embeddings import EmbeddingsScreen
@@ -29,6 +30,7 @@ NAV: tuple[tuple[str, str], ...] = (
     ("Completions", "completions"),
     ("Conversation", "conversation"),
     ("Structured responses", "structured"),
+    ("Classification", "classification"),
     ("Embeddings", "embeddings"),
     ("Image generation", "images"),
     ("Video generation", "videos"),
@@ -42,6 +44,7 @@ SCREENS: dict[str, type[CapabilityScreen]] = {
     "completions": CompletionsScreen,
     "conversation": ConversationScreen,
     "structured": StructuredScreen,
+    "classification": ClassificationScreen,
     "embeddings": EmbeddingsScreen,
     "images": ImagesScreen,
     "videos": VideosScreen,
