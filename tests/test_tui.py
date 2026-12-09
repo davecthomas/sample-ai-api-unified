@@ -1196,3 +1196,32 @@ async def test_speech_screen_without_aws_credentials_does_not_start(offline_env,
         assert "AWS credentials" in screen._last_result
         assert not built
         assert not screen.query_one("#start", Button).disabled
+
+
+async def test_speech_voice_picker_cancel_restores_the_hint(offline_env, monkeypatch):
+    pytest.importorskip("ai_api_unified.speech_to_speech")
+    from types import SimpleNamespace
+
+    from textual.widgets import Button
+
+    from sample_ai_api_unified.tui.screens import speech_to_speech as screen_module
+
+    _speech_env(monkeypatch)
+    voice = SimpleNamespace(voice_id="tiffany", locale="en-US", gender="female", polyglot=True)
+    client = SimpleNamespace(
+        model="amazon.nova-2-5-sonic",
+        capabilities=SimpleNamespace(default_voice_id="matthew"),
+        list_voices=lambda: [voice],
+    )
+    monkeypatch.setattr(screen_module, "build_client", lambda: client)
+
+    async with SampleApp().run_test(size=(120, 50)) as pilot:
+        pilot.app.show_screen("speech_to_speech")
+        await pilot.pause()
+        screen = pilot.app.query_one(screen_module.SpeechToSpeechScreen)
+        screen.query_one("#voice", Button).press()
+        await _wait_for(pilot, lambda: isinstance(pilot.app.screen, ChoiceModal))
+        assert "Press Start" in screen._last_result
+        pilot.app.screen.dismiss(None)
+        await pilot.pause()
+        assert screen._voice_id is None and "Press Start" in screen._last_result

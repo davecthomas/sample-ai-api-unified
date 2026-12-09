@@ -22,6 +22,10 @@ from ..modals import ChoiceModal
 from .base import CapabilityScreen, format_call_error
 
 CAPABILITY = "speech_to_speech"
+IDLE_HINT = (
+    "[dim]Press Start, then speak; talk over the model to interrupt it. "
+    "Both sides' words appear here. A minute costs about two cents.[/dim]"
+)
 
 
 def build_client() -> Any:
@@ -79,12 +83,7 @@ class SpeechToSpeechScreen(CapabilityScreen):
     def on_mount(self) -> None:
         self._show_engine_line()
         # set_result skips a screen that is not mounted yet, so wait a frame.
-        self.call_after_refresh(
-            self.set_result,
-            "result",
-            "[dim]Press Start, then speak; talk over the model to interrupt it. "
-            "Both sides' words appear here. A minute costs about two cents.[/dim]",
-        )
+        self.call_after_refresh(self.set_result, "result", IDLE_HINT)
 
     def on_unmount(self) -> None:
         # Leaving the screen ends the conversation. Textual cancels the
@@ -170,6 +169,8 @@ class SpeechToSpeechScreen(CapabilityScreen):
                 self._show_engine_line()
                 self.set_result("result", f"Voice: {voice_id or default}. Press Start.")
 
+            # Replace "Loading voices…", which a Cancel would otherwise leave.
+            self.set_result("result", IDLE_HINT)
             self.app.push_screen(ChoiceModal(f"{client.model} voices", options), chosen)
 
         self.run_blocking(build_client, on_success=show, description="Loading voices")
