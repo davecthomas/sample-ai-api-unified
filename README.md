@@ -8,20 +8,22 @@ the middleware system at work.
 **In one sentence:** a runnable Python sample app showing how one API calls
 OpenAI, Anthropic Claude, Google Gemini, and AWS Bedrock for LLM completions,
 multi-turn conversations with tool calling, structured output, automatic model
-fallback, embeddings, image generation, video generation, and text-to-speech.
-It targets ai-api-unified 4.4, and can also send its completions through the
+fallback, embeddings, image generation, video generation, text-to-speech, and
+live spoken conversations with Amazon Nova Sonic. It targets ai-api-unified
+4.5, and can also send its completions through the
 [ai-api-unified-http](https://github.com/davecthomas/ai-api-unified-http)
 gateway (1.41) instead of calling providers directly.
 
 Out of the box, completions run on Anthropic Claude (`claude-opus-5`) with
 Google Gemini (`gemini-3.8-flash`) as the fallback. Embeddings, images, video,
-and voice run on Google, since Anthropic does not offer those. Change any of it
-from the Providers screen.
+and voice run on Google, since Anthropic does not offer those, and
+speech-to-speech runs on AWS Bedrock. Change any of it from the Providers
+screen.
 
 The TUI has sidebar navigation, a collapsible observability pane, and modal
 dialogs, with a screen for each capability: completions, structured responses,
-embeddings, image generation, video generation, voice, middleware, and
-providers/config. On every screen the controls sit at the top, the primary
+embeddings, image generation, video generation, voice, speech-to-speech,
+middleware, and providers/config. On every screen the controls sit at the top, the primary
 action button sits directly below the input it acts on, and the response shows
 in its own scrollable region so long completions are never clipped. Each screen
 is a single scrolling column, so the observability pane below the response is
@@ -40,6 +42,7 @@ expanding it scrolls it into view.
 | Image generation | `generate_images` with per-provider properties (aspect ratio, size) |
 | Video generation | Blocking `generate_video`, explicit submit/poll/download job control, frame extraction |
 | Voice | TTS through your speakers with per-provider voice pickers, speech-to-text roundtrip |
+| Speech-to-speech | `AIFactory.get_ai_speech_to_speech_client()`, `open_session(AISpeechSessionConfig)` with a system prompt, voice, turn-detection sensitivity, and an `AITool`; `send_audio` from the microphone, `events()` for reply audio, both sides' transcripts, interruptions, tool calls, and usage; `send_tool_result`; the session's `usage`, cost, `duration_seconds`, and `end_reason` |
 | Middleware | Form-based profile editor that generates the YAML config, live observability event pane, per-call cost events (`emit_cost` → `ai_api_call_cost` on the cost topic), PII redaction demos with fabricated PII |
 | Providers & models | Engine/model switching at runtime, in-app API-key onboarding saved to `.env`, completions `retry_policy` selector (`COMPLETIONS_RETRY_POLICY`), model fallback chain to Gemini (`COMPLETIONS_FALLBACKS`, `COMPLETIONS_FALLBACK_ON`), completions through the ai-api-unified-http gateway (`openai-compatible`) |
 | Model fallback | `AiFallbackCompletions` built by the factory from `COMPLETIONS_FALLBACKS`; a live failover demo on the conversation screen; `turn.provider_engine` / `turn.model_name` and `last_route` show which model answered |
@@ -139,6 +142,11 @@ embedding distance measures.
 
 - Python 3.11–3.13 and [Poetry](https://python-poetry.org/)
 - macOS `afplay` (or `ffplay`/`aplay` on Linux) for TTS playback
+- For Speech-to-speech: Python 3.12 or later, a microphone and speakers
+  (headphones work best), and AWS credentials with access to Amazon Nova Sonic
+  in `us-east-1`, `us-west-2`, `eu-north-1`, or `ap-northeast-1`. Audio goes
+  through `sounddevice`, whose wheels bundle PortAudio on macOS and Windows; on
+  Linux install `libportaudio2`.
 - API keys for the providers you want to try — the app walks you through
   getting and saving each key the first time you use a provider
 - Optional: a running [ai-api-unified-http](https://github.com/davecthomas/ai-api-unified-http)
@@ -154,7 +162,8 @@ make setup-pypi    # app deps + latest ai-api-unified release from PyPI
 ```
 
 Both targets install every provider extra (OpenAI, Anthropic, Google Gemini,
-Bedrock, Azure TTS, ElevenLabs, video frames, similarity, PII redaction) and
+Bedrock, Bedrock speech, Azure TTS, ElevenLabs, video frames, similarity, PII
+redaction) and
 the `en_core_web_sm` spaCy model used by PII detection.
 
 `make env` seeds `.env` from the local library checkout when one exists,
@@ -193,8 +202,15 @@ Keep the JSON key file out of version control (`*.json` is gitignored).
 ```bash
 make run          # Textual TUI, local checkout (default)
 make run-pypi     # upgrades to the latest PyPI release first, then runs the TUI
+make serve        # the same TUI in a browser tab at http://localhost:8000
 make which        # print which library source and version is active
 ```
+
+`make serve` runs the app on this machine through
+[textual-serve](https://github.com/Textualize/textual-serve), one process per
+browser tab, so the Speech-to-speech screen still uses this machine's
+microphone and speakers. It listens on localhost only; the app holds your API
+keys, so do not expose the port. Set `SERVE_PORT` to change the port.
 
 The local checkout path defaults to `../ai_api_unified`; override with
 `make run LOCAL_LIB=/path/to/checkout`.
@@ -237,6 +253,7 @@ engine option:
 | Images | `openai` (`gpt-image-2.6`/`2.5` Sunburst and Flare, `gpt-image-2`, `gpt-image-1.5`, `gpt-image-1-mini`), `google-gemini` (`gemini-nano-banana-2.1`, `gemini-3.1-flash-image`, `gemini-3.1-flash-lite-image`, `gemini-3-pro-image`, `gemini-2.5-flash-image`), `nova-canvas` |
 | Videos | `openai` (no models: OpenAI retired Sora on 2026-09-24), `google-gemini` (Developer-API Veo models: `veo-3.1-generate-preview`, `veo-3.1-fast-generate-preview`, `veo-3.1-lite-generate-preview`), `nova-reel` |
 | Voice | `openai`, `google` (Gemini TTS models), `azure`, `elevenlabs` |
+| Speech-to-speech | `nova-sonic` (`amazon.nova-2-5-sonic` by default, `amazon.nova-2-sonic-v1:0`) |
 
 Every model menu also takes a custom model name, so new releases are usable
 before this catalog updates. A registry-sync test
@@ -248,6 +265,32 @@ When a saved model has been retired (an `.env` written by an older build, say
 `gpt-image-1` or an Imagen model), the screen switches it to the engine's
 default before the call and says so. Deprecated models still run until their
 shutdown date and are left alone.
+
+## Speech-to-speech
+
+The Speech-to-speech screen holds a live spoken conversation with Amazon Nova
+Sonic through `AIFactory.get_ai_speech_to_speech_client()`. Press **Start** and
+speak; pause and the model answers. Talk over it to interrupt: the app drops
+the reply audio it has not played yet. **Stop** ends the session and shows its
+length, token counts, and cost (about two cents a minute). A session lasts at
+most 8 minutes.
+
+- **Use headphones.** Through speakers the model hears its own voice and stops
+  to listen.
+- **Mute mic** sends silence in place of your voice. The model's clock runs on
+  incoming audio, so the app keeps streaming while muted.
+- The model's words show dim while it is still speaking them, then settle on
+  the words it spoke. A reply you interrupt shows struck through.
+- **get_current_time tool** offers the model a tool that returns your local
+  date and time, so "what time is it?" makes a tool call you can watch in the
+  transcript.
+- **Model…**, **Voice…** (16 Nova Sonic voices), the system prompt, and
+  **turn detection** (`high` answers after short pauses, `low` waits longer)
+  apply to the next session.
+
+The library has no default speech-to-speech engine, so the first Start sets
+`SPEECH_TO_SPEECH_ENGINE=nova-sonic` in `.env`. AWS credentials come from the
+same settings as Bedrock completions; an `AWS_PROFILE` works.
 
 ## The ai-api-unified-http gateway
 
@@ -332,6 +375,16 @@ library expects to `config/middleware.yaml`, and points
   authentication section, linked above). Under `service_account`, the video
   screen runs the call with a temporary `api_key` override when
   `GOOGLE_GEMINI_API_KEY` is set (restored afterward); with no key set it says so.
+
+- **Speech-to-speech hears nothing**: on macOS the app that runs it (your
+  terminal, or the one running `make serve`) needs microphone access in System
+  Settings > Privacy & Security > Microphone. Without it the mic records
+  silence and no error appears.
+- **Speech-to-speech says the model `is served in (...) not <region>`**: Nova
+  Sonic runs in four regions. Set `AWS_REGION` to `us-east-1`, `us-west-2`,
+  `eu-north-1`, or `ap-northeast-1`.
+- **`PortAudio library not found`**: install `libportaudio2` (Linux). macOS and
+  Windows wheels include it.
 
 - **Gemini fallback fails with `404 NOT_FOUND ... Publisher model ...
   gemini-3.8-flash`**: under `service_account` auth, Vertex AI serves Gemini

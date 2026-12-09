@@ -10,7 +10,7 @@ Textual terminal UI (TUI) that calls real providers (OpenAI, Anthropic Claude,
 Google Gemini, AWS Bedrock, Azure, ElevenLabs) through the library's single API.
 Each screen covers one capability: completions, conversations with tool calling,
 structured output, embeddings, image generation, video generation, voice,
-middleware, and providers. The providers screen also sets up model fallback.
+speech-to-speech, middleware, and providers. The providers screen also sets up model fallback.
 
 It is a demo and a manual test bed for the library, not a library itself.
 
@@ -23,6 +23,10 @@ It is a demo and a manual test bed for the library, not a library itself.
   selection, persisted to `.env` and applied to `os.environ`
 - `src/sample_ai_api_unified/fallback.py` — model fallback chain settings
   (`COMPLETIONS_FALLBACKS`, `COMPLETIONS_FALLBACK_ON`)
+- `src/sample_ai_api_unified/speech.py` — the speech-to-speech session loop,
+  audio devices, and transcript, kept out of the screen so tests drive them
+  with fakes (`tests/speech_fakes.py`)
+- `src/sample_ai_api_unified/web.py` — `make serve`, the TUI in a browser tab
 - `env_template` — every setting the app reads, with comments
 
 ## How the library is wired
@@ -47,6 +51,7 @@ installs the latest release.
 ```bash
 make setup-local   # deps + editable local library with all extras
 make run           # launch the TUI
+make serve         # the TUI in a browser tab at http://localhost:8000
 make test          # offline unit tests (no network, no API keys)
 make lint          # ruff + black --check
 ```

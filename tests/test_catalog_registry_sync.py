@@ -11,6 +11,9 @@ from sample_ai_api_unified import catalog, state  # noqa: E402
 
 @pytest.mark.parametrize("capability_key", list(catalog.CAPABILITIES))
 def test_selectors_resolve_in_library_registry(capability_key):
+    if capability_key == "speech_to_speech":
+        # Speech-to-speech arrived in library 4.5; CI's PyPI release may predate it.
+        pytest.importorskip("ai_api_unified.speech_to_speech")
     capability = catalog.CAPABILITIES[capability_key]
     for engine in capability.engines:
         spec = get_ai_provider_spec(capability_key, engine.selector)
@@ -86,9 +89,9 @@ def test_openai_completions_models_match_pricing_registry():
 
 
 def test_bedrock_catalog_covers_priced_bedrock_models():
-    """Every live Bedrock completions model the pricing registry knows is in a
-    Bedrock engine's menu. Titan embeddings and Nova Sonic speech-to-speech
-    models are priced there too but are not completions models."""
+    """Every live Bedrock model the pricing registry knows is in a Bedrock
+    completions engine's menu, or the speech-to-speech menu for Nova Sonic.
+    Titan embeddings are priced there too but are not offered as models."""
     from ai_api_unified.pricing.pricing_registry import DICT_MODEL_INFO
 
     priced = {
@@ -97,13 +100,12 @@ def test_bedrock_catalog_covers_priced_bedrock_models():
         if provider == "bedrock"
         and info.status.value != "retired"
         and not model.startswith("amazon.titan-embed")
-        and "sonic" not in model
     }
     offered = {
         model
         for selector in ("bedrock", "nova", "anthropic")
         for model in catalog.engine_for("completions", selector).models
-    }
+    } | set(catalog.engine_for("speech_to_speech", "nova-sonic").models)
     assert priced <= offered, sorted(priced - offered)
 
 
@@ -129,3 +131,11 @@ def test_no_catalog_model_is_retired(capability_key):
             assert not state.is_retired(
                 capability_key, engine.selector, model
             ), f"{engine.selector}:{model} is retired in the installed library"
+
+
+def test_nova_sonic_models_match_library():
+    module = pytest.importorskip("ai_api_unified.speech_to_speech.ai_bedrock_speech_to_speech")
+    sonic = catalog.engine_for("speech_to_speech", "nova-sonic")
+    supported = module.AINovaSonicSpeechToSpeech.SUPPORTED_SPEECH_TO_SPEECH_MODELS
+    assert set(sonic.models) == set(supported)
+    assert sonic.default_model == module.DEFAULT_NOVA_SONIC_MODEL
