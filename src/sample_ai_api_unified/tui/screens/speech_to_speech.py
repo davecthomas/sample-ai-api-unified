@@ -23,8 +23,10 @@ from .base import CapabilityScreen, format_call_error
 
 CAPABILITY = "speech_to_speech"
 IDLE_HINT = (
-    "[dim]Press Start, then speak; talk over the model to interrupt it. "
-    "Both sides' words appear here. A minute costs about two cents.[/dim]"
+    "[dim]Press Start, then speak. Both sides' words appear here. A minute costs "
+    "about two cents.\n\nThe echo guard turns the mic off while the model talks, "
+    "so through speakers it does not hear itself. With headphones, turn it off to "
+    "interrupt the model by talking over it.[/dim]"
 )
 
 
@@ -43,7 +45,7 @@ def _voice_label(voice: Any) -> str:
 
 class SpeechToSpeechScreen(CapabilityScreen):
     title_text = "Speech-to-speech"
-    subtitle_text = "A live spoken conversation. Use headphones, or the model hears itself."
+    subtitle_text = "A live spoken conversation. On speakers, keep the echo guard on."
 
     #: Opens the mic and speakers. Tests replace it with a fake device.
     audio_factory: Callable[[], speech.AudioDevice] = speech.SoundDeviceAudio
@@ -78,7 +80,9 @@ class SpeechToSpeechScreen(CapabilityScreen):
         with Horizontal(classes="form-row"):
             yield Label("mute mic")
             yield Switch(value=False, id="mute")
-            yield Static("", id="s2s-status")
+            yield Label("echo guard")
+            yield Switch(value=True, id="echo-guard")
+        yield Static("", id="s2s-status")
 
     def on_mount(self) -> None:
         self._show_engine_line()
@@ -181,6 +185,12 @@ class SpeechToSpeechScreen(CapabilityScreen):
             self._live.muted = event.value
             self._redraw_status()
 
+    @on(Switch.Changed, "#echo-guard")
+    def _echo_guard_changed(self, event: Switch.Changed) -> None:
+        if self._live is not None:
+            self._live.echo_guard = event.value
+            self._redraw_status()
+
     @on(Button.Pressed, "#stop")
     def _stop(self) -> None:
         if self._live is not None:
@@ -225,6 +235,7 @@ class SpeechToSpeechScreen(CapabilityScreen):
                     client, config, self.audio_factory(), on_change=self._redraw
                 )
                 live.muted = self.query_one("#mute", Switch).value
+                live.echo_guard = self.query_one("#echo-guard", Switch).value
                 self._live = live
                 self._limit_seconds = capabilities.max_session_seconds
                 self._timer = self.set_interval(0.5, self._redraw_status)
@@ -277,7 +288,12 @@ class SpeechToSpeechScreen(CapabilityScreen):
             reason = session.end_reason or "closed"
             parts.append(f"ended ({reason}) after {speech.format_clock(session.duration_seconds)}")
         else:
-            state_text = "muted" if live.muted and live.status == "listening" else live.status
+            state_text = live.status
+            if live.status not in ("connecting", "closing", "ended"):
+                if live.muted:
+                    state_text = "muted"
+                elif live.echo_guard and live.playback.is_playing:
+                    state_text = "model speaking · mic off"
             parts.append(f"● {state_text}")
             if session is not None:
                 limit = (

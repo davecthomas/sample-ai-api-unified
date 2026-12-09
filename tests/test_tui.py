@@ -1166,6 +1166,7 @@ async def test_speech_screen_runs_a_conversation(offline_env, monkeypatch):
         config = client.opened_with
         assert [tool.name for tool in config.tools] == [speech.TIME_TOOL_NAME]
         assert config.voice_id is None and config.turn_detection_sensitivity is None
+        assert screen._live.echo_guard is True  # on by default: speakers echo
         assert screen.query_one("#start", Button).disabled
         audio.on_mic(b"\x01\x00" * (CHUNK // 2))
         await _wait_for(pilot, lambda: session.sent and "It is noon." in screen._last_result)
