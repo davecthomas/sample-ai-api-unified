@@ -40,10 +40,30 @@ def build_client() -> Any:
     return AIFactory.get_ai_speech_to_speech_client()
 
 
+def build_voice_client() -> Any:
+    """A client for reading the selected model's voices, and nothing else.
+
+    The voices are the library's own catalog, so listing them needs no
+    credentials. The library's model check, which build_client runs, needs
+    AWS credentials to reach Nova Sonic; this client is built with it off.
+    Starting a session still goes through build_client.
+    """
+    from ai_api_unified import AIFactory
+
+    return AIFactory.get_ai_speech_to_speech_client(
+        model_name=state.current_model(CAPABILITY) or None,
+        speech_to_speech_engine=state.current_engine(CAPABILITY) or None,
+        config={"model_check": {"mode": "off"}},
+    )
+
+
 def _voice_label(voice: Any) -> str:
     gender = f" · {voice.gender}" if voice.gender else ""
     polyglot = " · speaks every language" if voice.polyglot else ""
-    return f"{voice.voice_id} · {voice.locale}{gender}{polyglot}"
+    # Library 4.5.0: locales a voice speaks besides its own.
+    others = getattr(voice, "other_locales", None) or []
+    also = f" · also {', '.join(others)}" if others else ""
+    return f"{voice.voice_id} · {voice.locale}{gender}{polyglot}{also}"
 
 
 class SpeechToSpeechScreen(CapabilityScreen):
@@ -124,7 +144,7 @@ class SpeechToSpeechScreen(CapabilityScreen):
             state.set_engine(CAPABILITY, engines[0].selector)
             self.app.notify(f"Speech-to-speech engine set to {engines[0].selector}.")
 
-    def _ready(self) -> bool:
+    def _python_ok(self) -> bool:
         if sys.version_info < MIN_PYTHON:
             self.set_result(
                 "result",
@@ -132,6 +152,11 @@ class SpeechToSpeechScreen(CapabilityScreen):
                 f"or later; this app runs on {sys.version_info.major}."
                 f"{sys.version_info.minor}.[/yellow]",
             )
+            return False
+        return True
+
+    def _ready(self) -> bool:
+        if not self._python_ok():
             return False
         self._select_only_engine()
         self._show_engine_line()
@@ -168,8 +193,11 @@ class SpeechToSpeechScreen(CapabilityScreen):
 
     @on(Button.Pressed, "#voice")
     def _pick_voice(self) -> None:
-        if not self._ready():
+        # The voices list without credentials; only Start needs them.
+        if not self._python_ok():
             return
+        self._select_only_engine()
+        self._show_engine_line()
 
         def show(client: Any) -> None:
             default = client.capabilities.default_voice_id
@@ -188,7 +216,7 @@ class SpeechToSpeechScreen(CapabilityScreen):
             self.set_result("result", IDLE_HINT)
             self.app.push_screen(ChoiceModal(f"{client.model} voices", options), chosen)
 
-        self.run_blocking(build_client, on_success=show, description="Loading voices")
+        self.run_blocking(build_voice_client, on_success=show, description="Loading voices")
 
     @on(Switch.Changed, "#mute")
     def _mute_changed(self, event: Switch.Changed) -> None:
