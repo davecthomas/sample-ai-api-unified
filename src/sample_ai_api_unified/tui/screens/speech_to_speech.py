@@ -8,6 +8,7 @@ reads the controls, starts and stops the conversation, and redraws.
 from __future__ import annotations
 
 import asyncio
+import sys
 from typing import Any, Callable
 
 from textual import on
@@ -22,6 +23,8 @@ from ..modals import ChoiceModal
 from .base import CapabilityScreen, format_call_error
 
 CAPABILITY = "speech_to_speech"
+# The library's bedrock_speech extra installs no Nova Sonic SDK before 3.12.
+MIN_PYTHON = (3, 12)
 IDLE_HINT = (
     "[dim]Press Start, then speak. Both sides' words appear here. A minute costs "
     "about two cents.\n\nThe echo guard turns the mic off while the model talks, "
@@ -122,6 +125,14 @@ class SpeechToSpeechScreen(CapabilityScreen):
             self.app.notify(f"Speech-to-speech engine set to {engines[0].selector}.")
 
     def _ready(self) -> bool:
+        if sys.version_info < MIN_PYTHON:
+            self.set_result(
+                "result",
+                f"[yellow]Speech-to-speech needs Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]} "
+                f"or later; this app runs on {sys.version_info.major}."
+                f"{sys.version_info.minor}.[/yellow]",
+            )
+            return False
         self._select_only_engine()
         self._show_engine_line()
         if self.app.ensure_capability_ready(CAPABILITY):  # type: ignore[attr-defined]
@@ -285,8 +296,8 @@ class SpeechToSpeechScreen(CapabilityScreen):
         session = live.session
         parts: list[str] = []
         if ended and session is not None:
-            reason = session.end_reason or "closed"
-            parts.append(f"ended ({reason}) after {speech.format_clock(session.duration_seconds)}")
+            reason = speech.END_REASONS.get(session.end_reason or "", "ended")
+            parts.append(f"{reason} after {speech.format_clock(session.duration_seconds)}")
         else:
             state_text = live.status
             if live.status not in ("connecting", "closing", "ended"):
@@ -300,6 +311,13 @@ class SpeechToSpeechScreen(CapabilityScreen):
                     f" / {speech.format_clock(self._limit_seconds)}" if self._limit_seconds else ""
                 )
                 parts.append(f"{speech.format_clock(session.duration_seconds)}{limit}")
+                idle = getattr(session, "seconds_since_user_activity", None)
+                if (
+                    isinstance(idle, (int, float))
+                    and idle > speech.IDLE_LIMIT_SECONDS - speech.IDLE_WARNING_SECONDS
+                ):
+                    left = max(0, int(speech.IDLE_LIMIT_SECONDS - idle))
+                    parts.append(f"[yellow]ends in {left} s without speech[/yellow]")
         # The session keeps the running total; the last usage event is the fallback.
         usage = getattr(session, "usage", None) or live.usage
         if usage is not None:

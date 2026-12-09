@@ -1174,7 +1174,7 @@ async def test_speech_screen_runs_a_conversation(offline_env, monkeypatch):
         screen.query_one("#stop", Button).press()
         await _wait_for(pilot, lambda: not screen.query_one("#start", Button).disabled)
         status = str(screen.query_one("#s2s-status", Static).renderable)
-        assert "ended (client)" in status and "speech tokens in 120" in status
+        assert "stopped after" in status and "speech tokens in 120" in status
         assert session.close_calls >= 1 and audio.closed
 
 
@@ -1226,3 +1226,49 @@ async def test_speech_voice_picker_cancel_restores_the_hint(offline_env, monkeyp
         pilot.app.screen.dismiss(None)
         await pilot.pause()
         assert screen._voice_id is None and "Press Start" in screen._last_result
+
+
+async def test_speech_status_names_the_end_and_warns_before_idle(offline_env, monkeypatch):
+    pytest.importorskip("ai_api_unified.speech_to_speech")
+    from types import SimpleNamespace
+
+    from sample_ai_api_unified import speech
+    from sample_ai_api_unified.tui.screens import speech_to_speech as screen_module
+
+    async with SampleApp().run_test(size=(120, 50)) as pilot:
+        pilot.app.show_screen("speech_to_speech")
+        await pilot.pause()
+        screen = pilot.app.query_one(screen_module.SpeechToSpeechScreen)
+        live = speech.LiveConversation(None, None, None)
+        live.status = "listening"
+        live.session = SimpleNamespace(
+            usage=None, duration_seconds=260.0, seconds_since_user_activity=250.0
+        )
+        screen._live = live
+        screen._redraw_status()
+        status = str(screen.query_one("#s2s-status", Static).renderable)
+        assert "ends in 45 s without speech" in status
+        live.session.end_reason = "time_limit"
+        screen._redraw_status(live, ended=True)
+        status = str(screen.query_one("#s2s-status", Static).renderable)
+        assert "reached the model's session limit after 4:20" in status
+        screen._live = None
+
+
+async def test_speech_screen_needs_python_312(offline_env, monkeypatch):
+    from textual.widgets import Button
+
+    from sample_ai_api_unified.tui.screens import speech_to_speech as screen_module
+
+    monkeypatch.setattr(screen_module, "MIN_PYTHON", (99, 0))
+    built: list[bool] = []
+    monkeypatch.setattr(screen_module, "build_client", lambda: built.append(True))
+
+    async with SampleApp().run_test(size=(120, 50)) as pilot:
+        pilot.app.show_screen("speech_to_speech")
+        await pilot.pause()
+        screen = pilot.app.query_one(screen_module.SpeechToSpeechScreen)
+        screen.query_one("#start", Button).press()
+        await pilot.pause()
+        assert "needs Python 99.0 or later" in screen._last_result
+        assert not built
