@@ -272,7 +272,9 @@ The Speech-to-speech screen holds a live spoken conversation with Amazon Nova
 Sonic through `AIFactory.get_ai_speech_to_speech_client()`. Press **Start** and
 speak; pause and the model answers. **Stop** ends the session and shows its
 length, token counts, and cost (about two cents a minute). A session lasts at
-most 8 minutes.
+most 8 minutes, and ends after about 5 minutes without speech: silence, muted
+or from the echo guard, does not count. The status line warns a minute before
+that idle end.
 
 - **Echo guard** (on by default) turns the mic off while the model talks, and
   for half a second after. Through speakers the mic hears the model, which

@@ -273,3 +273,72 @@ async def test_echo_guard_off_lets_the_user_talk_over_the_reply():
     assert session.sent[0] == voice
     live.stop()
     await asyncio.wait_for(task, 2)
+
+
+# ── a session the provider ends ──────────────────────────────────────
+
+
+class ProviderEndedSession(FakeSession):
+    """Ends on the provider's side, as at Nova Sonic's time limit: sends then
+    raise the library's closed-session error while queued events drain."""
+
+    def __init__(self, script, *, end_reason: str = "time_limit") -> None:
+        super().__init__(script)
+        self.provider_ended = False
+        self.provider_end_reason = end_reason
+        (self.closed_error,) = speech.session_closed_error()
+
+    async def send_audio(self, pcm: bytes) -> None:
+        if self.provider_ended:
+            raise self.closed_error("The provider ended speech-to-speech session s1")
+        await super().send_audio(pcm)
+
+    async def send_tool_result(self, call_id, result, *, is_error=False):
+        if self.provider_ended:
+            raise self.closed_error("The provider ended speech-to-speech session s1")
+        await super().send_tool_result(call_id, result, is_error=is_error)
+
+    async def events(self):
+        self.provider_ended = True
+        self.end_reason = self.provider_end_reason
+        for event in self.script:
+            await asyncio.sleep(0.02)  # events still queued after the end
+            yield event
+
+
+async def test_mic_send_after_the_provider_ends_is_a_normal_end():
+    pytest.importorskip("ai_api_unified.speech_to_speech")
+    session = ProviderEndedSession([_transcript("assistant", "Goodbye.")])
+    audio = FakeAudio()
+    live = speech.LiveConversation(FakeClient(session), CONFIG, audio)
+    task = asyncio.create_task(live.run())
+    await _until(lambda: audio.on_mic is not None)
+    audio.on_mic(b"\x01\x00" * (CHUNK // 2))
+    await asyncio.wait_for(task, 2)  # no error raised
+    assert live.status == "ended"
+    assert session.end_reason == "time_limit"
+    assert [line.text for line in live.transcript.lines] == ["Goodbye."]
+
+
+async def test_tool_result_after_the_provider_ends_is_dropped():
+    pytest.importorskip("ai_api_unified.speech_to_speech")
+    call = SimpleNamespace(id="t1", name=speech.TIME_TOOL_NAME, input={})
+    session = ProviderEndedSession([_event("tool_call", tool_call=call)], end_reason="idle")
+    live = speech.LiveConversation(FakeClient(session), CONFIG, FakeAudio())
+    await asyncio.wait_for(live.run(), 2)
+    assert session.tool_results == []
+    assert live.transcript.lines[0].role == "note"
+
+
+def test_every_library_end_reason_has_words():
+    pytest.importorskip("ai_api_unified.speech_to_speech")
+    from ai_api_unified import speech_to_speech as library
+
+    reasons = {
+        library.SESSION_END_CLIENT,
+        library.SESSION_END_TIME_LIMIT,
+        library.SESSION_END_IDLE,
+        library.SESSION_END_PROVIDER_CLOSED,
+        library.SESSION_END_ERROR,
+    }
+    assert reasons == set(speech.END_REASONS)

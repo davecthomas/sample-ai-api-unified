@@ -41,6 +41,35 @@ SENSITIVITIES: tuple[str, ...] = ("default", "high", "medium", "low")
 
 TIME_TOOL_NAME: str = "get_current_time"
 
+# Library 4.5 ends a session without user speech or typing after this long;
+# silence (mute, the echo guard) does not count as activity.
+IDLE_LIMIT_SECONDS: float = 295.0
+# Warn this long before the idle end.
+IDLE_WARNING_SECONDS: float = 60.0
+
+# Why a session ended (`session.end_reason`), for people.
+END_REASONS: dict[str, str] = {
+    "client": "stopped",
+    "time_limit": "reached the model's session limit",
+    "idle": "ended after a long silence",
+    "provider_closed": "the provider ended it",
+    "error": "ended by an error",
+}
+
+
+def session_closed_error() -> tuple[type[BaseException], ...]:
+    """The library's closed-session error, as an ``except`` tuple.
+
+    Once the provider ends a session (its time limit, an idle timeout), every
+    send raises it, and ``events()`` reports why. Empty on a library without
+    speech-to-speech, where no session can exist.
+    """
+    try:
+        from ai_api_unified.speech_to_speech import AISpeechToSpeechSessionClosedError
+    except ImportError:
+        return ()
+    return (AISpeechToSpeechSessionClosedError,)
+
 
 def time_tool() -> Any:
     """The demo tool: the local date and time, which the model cannot know."""
@@ -293,6 +322,7 @@ class LiveConversation:
         # user talking over it, stops, and answers itself. The cost: the user
         # cannot interrupt by voice. With headphones it can be off.
         self.echo_guard = True
+        self._closed_error = session_closed_error()
         self._stop = asyncio.Event()
 
     def stop(self) -> None:
@@ -320,9 +350,13 @@ class LiveConversation:
             loop.call_soon_threadsafe(mic_queue.put_nowait, pcm)
 
         async def pump_mic() -> None:
-            while True:
-                pcm = await mic_queue.get()
-                await self.session.send_audio(silence[: len(pcm)] if self.mic_off else pcm)
+            try:
+                while True:
+                    pcm = await mic_queue.get()
+                    await self.session.send_audio(silence[: len(pcm)] if self.mic_off else pcm)
+            except self._closed_error:
+                # The provider ended the session; events() ends with the reason.
+                return
 
         async def read_events() -> None:
             async for event in self.session.events():
@@ -388,7 +422,10 @@ class LiveConversation:
             call = event.tool_call
             result, is_error = run_tool(call.name, call.input or {})
             self.transcript.note(f"[tool {call.name} → {result}]")
-            await self.session.send_tool_result(call.id, result, is_error=is_error)
+            try:
+                await self.session.send_tool_result(call.id, result, is_error=is_error)
+            except self._closed_error:
+                pass  # the session ended first; events() ends with the reason
         self.on_change()
 
     def _set_status(self, status: str) -> None:
