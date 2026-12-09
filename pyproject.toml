@@ -1,6 +1,6 @@
 [project]
 name = "sample-ai-api-unified"
-version = "0.9.0"
+version = "0.10.0"
 description = "Textual TUI sample app for ai-api-unified: one Python API across OpenAI, Anthropic Claude, Google Gemini, and AWS Bedrock for completions, tool use, structured output, model fallback, embeddings, image, video, and voice."
 authors = [{ name = "Dave Thomas" }]
 license = { text = "MIT" }
@@ -22,6 +22,8 @@ keywords = [
     "image-generation",
     "video-generation",
     "text-to-speech",
+    "speech-to-speech",
+    "nova-sonic",
     "textual",
     "tui",
     "sample-app",
@@ -43,6 +45,9 @@ dependencies = [
     "rich>=13.7,<15",
     "PyYAML>=6.0.1,<7",
     "python-dotenv>=1.0,<2",
+    # Microphone and speakers for the Speech-to-speech screen. Wheels bundle
+    # PortAudio on macOS and Windows; Linux needs libportaudio2.
+    "sounddevice>=0.5,<1",
 ]
 
 # ai-api-unified is intentionally NOT declared here. The Makefile installs it
@@ -62,6 +67,8 @@ dev = [
     "black>=24",
     "Pillow>=10",
 ]
+# `make serve` runs the TUI in a browser tab.
+web = ["textual-serve>=1.1,<2"]
 
 [project.scripts]
 sample-ai-api-unified = "sample_ai_api_unified.tui.app:main"

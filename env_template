@@ -12,6 +12,7 @@ EMBEDDING_ENGINE=google-gemini
 IMAGE_ENGINE=google-gemini
 VIDEO_ENGINE=google-gemini
 AI_VOICE_ENGINE=google
+SPEECH_TO_SPEECH_ENGINE=nova-sonic
 
 # Model overrides (optional — providers have sensible defaults)
 COMPLETIONS_MODEL_NAME=claude-opus-5
@@ -19,6 +20,9 @@ EMBEDDING_MODEL_NAME=gemini-embedding-001
 IMAGE_MODEL_NAME=gemini-nano-banana-2.1
 VIDEO_MODEL_NAME=veo-3.1-lite-generate-preview
 DEFAULT_GEMINI_TTS_MODEL=gemini-2.5-pro-tts
+# Amazon Nova Sonic, in us-east-1, us-west-2, eu-north-1, or ap-northeast-1
+# (AWS_REGION). Uses the AWS credentials below.
+SPEECH_TO_SPEECH_MODEL_NAME=amazon.nova-2-5-sonic
 
 # Model fallback (library 2.32) — change or turn off from the Providers screen
 # ("Fallback chain…"). Ordered engine:model pairs tried after the primary

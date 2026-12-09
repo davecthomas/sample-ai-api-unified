@@ -8,15 +8,17 @@
 # touches pyproject.toml or poetry.lock.
 
 LOCAL_LIB ?= ../ai_api_unified
-EXTRAS ?= openai,google_gemini,bedrock,anthropic,azure_tts,elevenlabs,video_frames,similarity_score,middleware-pii-redaction
+EXTRAS ?= openai,google_gemini,bedrock,bedrock_speech,anthropic,azure_tts,elevenlabs,video_frames,similarity_score,middleware-pii-redaction
 POETRY ?= poetry
 # botocore reads an `aws login` profile (AWS_PROFILE) only with its CRT extra,
 # which the library's bedrock extra does not pull in. Installed beside the
 # library so pip matches it to the library's boto3.
 AWS_CRT ?= botocore[crt]
 PIP := $(POETRY) run pip
+# `make serve` opens the TUI at http://localhost:$(SERVE_PORT).
+SERVE_PORT ?= 8000
 
-.PHONY: help venv env setup setup-local setup-pypi use-local use-pypi run run-local run-pypi \
+.PHONY: help venv env setup setup-local setup-pypi use-local use-pypi run run-local run-pypi serve \
 	which spacy-model assets test lint format clean
 
 help:
@@ -27,6 +29,7 @@ help:
 	@echo "  run          alias for run-local (launches the Textual TUI)"
 	@echo "  run-local    ensure local editable install, then launch the Textual TUI"
 	@echo "  run-pypi     upgrade to latest PyPI release, then launch the Textual TUI"
+	@echo "  serve        run the TUI in a browser tab at http://localhost:$(SERVE_PORT)"
 	@echo "  which        show which ai_api_unified source and version is active"
 	@echo "  env          copy .env from the local library checkout if missing"
 	@echo "  assets       regenerate the bundled sample images"
@@ -72,6 +75,9 @@ run-local: use-local
 
 run-pypi: use-pypi
 	$(POETRY) run python -m sample_ai_api_unified
+
+serve: use-local
+	SERVE_PORT=$(SERVE_PORT) $(POETRY) run python -m sample_ai_api_unified.web
 
 which:
 	@$(POETRY) run python -c "import ai_api_unified, pathlib; \

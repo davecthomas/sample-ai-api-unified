@@ -13,7 +13,7 @@ pytest.importorskip("ai_api_unified")
 
 from textual.widgets import DataTable, Input, Static  # noqa: E402
 
-from sample_ai_api_unified.tui.app import SampleApp  # noqa: E402
+from sample_ai_api_unified.tui.app import SCREENS, SampleApp  # noqa: E402
 from sample_ai_api_unified.tui.modals import ChoiceModal  # noqa: E402
 
 # offline_env is provided by tests/conftest.py.
@@ -47,6 +47,7 @@ async def test_keybindings_navigate(offline_env):
         ("images", "ImagesScreen"),
         ("videos", "VideosScreen"),
         ("voice", "VoiceScreen"),
+        ("speech_to_speech", "SpeechToSpeechScreen"),
         ("middleware", "MiddlewareScreen"),
         ("providers", "ProvidersScreen"),
     ],
@@ -211,29 +212,14 @@ async def test_middleware_edit_preserves_unshown_fields(offline_env, monkeypatch
         assert mp.read_profile(yaml_path).pii.redact_entities == ("EMAIL",)
 
 
-@pytest.mark.parametrize(
-    "key",
-    [
-        "completions",
-        "conversation",
-        "structured",
-        "embeddings",
-        "images",
-        "videos",
-        "voice",
-        "middleware",
-        "providers",
-    ],
-)
+@pytest.mark.parametrize("key", list(SCREENS))
 async def test_result_region_and_collapsed_obs_on_every_screen(offline_env, key):
     from textual.widgets import Collapsible
 
     async with SampleApp().run_test(size=(120, 44)) as pilot:
         pilot.app.show_screen(key)
         await pilot.pause()
-        screen = pilot.app.query_one(
-            f"{key.capitalize() if key != 'providers' else 'Providers'}Screen"
-        )
+        screen = pilot.app.query_one(SCREENS[key])
         # The base owns a single scrollable result region below the controls.
         assert screen.query_one("#result", Static) is not None
         # Observability lives in a Collapsible that starts collapsed.
@@ -881,7 +867,7 @@ async def test_providers_tables_populate(offline_env):
         await pilot.pause()
         config = pilot.app.query_one("#config-table", DataTable)
         status = pilot.app.query_one("#status-table", DataTable)
-        assert config.row_count == 5  # five capabilities
+        assert config.row_count == len(catalog.CAPABILITIES)
         # One status row per provider in the catalog (openai, anthropic,
         # google, aws, azure, elevenlabs, ...) — derive, don't hardcode.
         assert status.row_count == len(catalog.PROVIDERS)
@@ -1108,3 +1094,105 @@ async def test_readiness_gate_heals_a_retired_model(offline_env, monkeypatch):
         assert pilot.app.ensure_capability_ready("images") is True
     assert healed == {"images": "gpt-image-2.5-sunburst"}
     assert notices == ["dall-e-3 is retired; switched to gpt-image-2.5-sunburst."]
+
+
+# ── speech-to-speech ─────────────────────────────────────────────────
+
+
+def _speech_env(monkeypatch, *, aws_profile: str = "test-profile") -> None:
+    # setenv records the original so teardown undoes the screen's own writes.
+    monkeypatch.setenv("SPEECH_TO_SPEECH_ENGINE", "")
+    monkeypatch.setenv("SPEECH_TO_SPEECH_MODEL_NAME", "")
+    monkeypatch.setenv("AWS_PROFILE", aws_profile)
+    for key in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"):
+        monkeypatch.setenv(key, "")
+
+
+async def _wait_for(pilot, predicate, attempts: int = 200) -> None:
+    for _ in range(attempts):
+        if predicate():
+            return
+        await pilot.pause(0.01)
+    raise AssertionError("timed out")
+
+
+async def test_speech_screen_runs_a_conversation(offline_env, monkeypatch):
+    pytest.importorskip("ai_api_unified.speech_to_speech")
+    from types import SimpleNamespace
+
+    from speech_fakes import CHUNK, FakeAudio, FakeClient, FakeSession, event, transcript
+    from textual.widgets import Button
+
+    from sample_ai_api_unified import speech
+    from sample_ai_api_unified.tui.screens import speech_to_speech as screen_module
+
+    _speech_env(monkeypatch)
+    usage = SimpleNamespace(
+        input_speech_tokens=120,
+        output_speech_tokens=340,
+        input_text_tokens=50,
+        output_text_tokens=30,
+        usd_cost=None,
+    )
+    session = FakeSession(
+        [
+            transcript("user", "what time is it"),
+            transcript("assistant", "It is noon.", final=True),
+            event("usage", usage=usage),
+        ]
+    )
+    client = FakeClient(session)
+    client.model = "amazon.nova-2-5-sonic"
+    client.capabilities = SimpleNamespace(
+        supports_turn_detection_sensitivity=True,
+        supports_tool_use=True,
+        max_session_seconds=480,
+    )
+    audio = FakeAudio()
+    monkeypatch.setattr(screen_module, "build_client", lambda: client)
+    monkeypatch.setattr(
+        screen_module.SpeechToSpeechScreen, "audio_factory", staticmethod(lambda: audio)
+    )
+
+    async with SampleApp().run_test(size=(120, 50)) as pilot:
+        pilot.app.show_screen("speech_to_speech")
+        await pilot.pause()
+        screen = pilot.app.query_one(screen_module.SpeechToSpeechScreen)
+        screen.query_one("#start", Button).press()
+        await _wait_for(pilot, lambda: audio.on_mic is not None)
+        # The only engine is selected on first use, with its default model.
+        assert os.environ["SPEECH_TO_SPEECH_ENGINE"] == "nova-sonic"
+        assert os.environ["SPEECH_TO_SPEECH_MODEL_NAME"] == "amazon.nova-2-5-sonic"
+        config = client.opened_with
+        assert [tool.name for tool in config.tools] == [speech.TIME_TOOL_NAME]
+        assert config.voice_id is None and config.turn_detection_sensitivity is None
+        assert screen.query_one("#start", Button).disabled
+        audio.on_mic(b"\x01\x00" * (CHUNK // 2))
+        await _wait_for(pilot, lambda: session.sent and "It is noon." in screen._last_result)
+        assert "what time is it" in screen._last_result
+        screen.query_one("#stop", Button).press()
+        await _wait_for(pilot, lambda: not screen.query_one("#start", Button).disabled)
+        status = str(screen.query_one("#s2s-status", Static).renderable)
+        assert "ended (client)" in status and "speech tokens in 120" in status
+        assert session.close_calls >= 1 and audio.closed
+
+
+async def test_speech_screen_without_aws_credentials_does_not_start(offline_env, monkeypatch):
+    pytest.importorskip("ai_api_unified.speech_to_speech")
+    from textual.widgets import Button
+
+    from sample_ai_api_unified.tui.screens import speech_to_speech as screen_module
+
+    _speech_env(monkeypatch, aws_profile="")
+    built: list[bool] = []
+    monkeypatch.setattr(screen_module, "build_client", lambda: built.append(True))
+
+    async with SampleApp().run_test(size=(120, 50)) as pilot:
+        pilot.app.show_screen("speech_to_speech")
+        await pilot.pause()
+        screen = pilot.app.query_one(screen_module.SpeechToSpeechScreen)
+        screen.query_one("#start", Button).press()
+        await pilot.pause()
+        assert "AWS credentials" in screen._last_result
+        assert not built
+        assert not screen.query_one("#start", Button).disabled

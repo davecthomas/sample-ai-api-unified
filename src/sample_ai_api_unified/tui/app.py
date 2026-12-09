@@ -19,6 +19,7 @@ from .screens.embeddings import EmbeddingsScreen
 from .screens.images import ImagesScreen
 from .screens.middleware import MiddlewareScreen
 from .screens.providers import ProvidersScreen
+from .screens.speech_to_speech import SpeechToSpeechScreen
 from .screens.structured import StructuredScreen
 from .screens.videos import VideosScreen
 from .screens.voice import VoiceScreen
@@ -32,6 +33,7 @@ NAV: tuple[tuple[str, str], ...] = (
     ("Image generation", "images"),
     ("Video generation", "videos"),
     ("Voice (TTS / STT)", "voice"),
+    ("Speech-to-speech", "speech_to_speech"),
     ("Middleware", "middleware"),
     ("Providers & models", "providers"),
 )
@@ -44,6 +46,7 @@ SCREENS: dict[str, type[CapabilityScreen]] = {
     "images": ImagesScreen,
     "videos": VideosScreen,
     "voice": VoiceScreen,
+    "speech_to_speech": SpeechToSpeechScreen,
     "middleware": MiddlewareScreen,
     "providers": ProvidersScreen,
 }

@@ -448,6 +448,23 @@ CAPABILITIES: dict[str, Capability] = {
             Engine("elevenlabs", "elevenlabs"),
         ),
     ),
+    # The library has no default speech-to-speech engine: SPEECH_TO_SPEECH_ENGINE
+    # must name one, so the screen selects the only engine on first use.
+    "speech_to_speech": Capability(
+        key="speech_to_speech",
+        label="Speech-to-speech",
+        engine_env="SPEECH_TO_SPEECH_ENGINE",
+        model_env="SPEECH_TO_SPEECH_MODEL_NAME",
+        engines=(
+            Engine(
+                "nova-sonic",
+                "aws",
+                ("amazon.nova-2-5-sonic", "amazon.nova-2-sonic-v1:0"),
+                "amazon.nova-2-5-sonic",
+                note="Amazon Nova Sonic; runs in us-east-1, us-west-2, eu-north-1, ap-northeast-1",
+            ),
+        ),
+    ),
 }
 
 
