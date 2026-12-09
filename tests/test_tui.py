@@ -1106,6 +1106,11 @@ def _speech_env(monkeypatch, *, aws_profile: str = "test-profile") -> None:
     monkeypatch.setenv("AWS_PROFILE", aws_profile)
     for key in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"):
         monkeypatch.setenv(key, "")
+    # The screen refuses Python 3.11 (test_speech_screen_needs_python_312), and
+    # CI runs 3.11. These tests drive the screen past that gate with fakes.
+    from sample_ai_api_unified.tui.screens import speech_to_speech as screen_module
+
+    monkeypatch.setattr(screen_module, "MIN_PYTHON", (3, 0))
 
 
 async def _wait_for(pilot, predicate, attempts: int = 200) -> None:
