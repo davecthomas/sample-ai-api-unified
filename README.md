@@ -292,7 +292,9 @@ that idle end.
   transcript.
 - **Model…**, **Voice…** (16 Nova Sonic voices), the system prompt, and
   **turn detection** (`high` answers after short pauses, `low` waits longer)
-  apply to the next session.
+  apply to the next session. Voice… lists each voice's locale, gender, and
+  the other languages it speaks, and needs no AWS credentials: the list is
+  the library's own. Start needs them.
 
 The library has no default speech-to-speech engine, so the first Start sets
 `SPEECH_TO_SPEECH_ENGINE=nova-sonic` in `.env`. AWS credentials come from the

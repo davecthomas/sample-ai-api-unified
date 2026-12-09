@@ -1219,7 +1219,7 @@ async def test_speech_voice_picker_cancel_restores_the_hint(offline_env, monkeyp
         capabilities=SimpleNamespace(default_voice_id="matthew"),
         list_voices=lambda: [voice],
     )
-    monkeypatch.setattr(screen_module, "build_client", lambda: client)
+    monkeypatch.setattr(screen_module, "build_voice_client", lambda: client)
 
     async with SampleApp().run_test(size=(120, 50)) as pilot:
         pilot.app.show_screen("speech_to_speech")
@@ -1231,6 +1231,75 @@ async def test_speech_voice_picker_cancel_restores_the_hint(offline_env, monkeyp
         pilot.app.screen.dismiss(None)
         await pilot.pause()
         assert screen._voice_id is None and "Press Start" in screen._last_result
+
+
+async def test_speech_voice_picker_lists_voices_without_aws_credentials(offline_env, monkeypatch):
+    pytest.importorskip("ai_api_unified.speech_to_speech")
+    from types import SimpleNamespace
+
+    from textual.widgets import Button
+
+    from sample_ai_api_unified.tui.screens import speech_to_speech as screen_module
+
+    _speech_env(monkeypatch, aws_profile="")
+    voices = [
+        SimpleNamespace(voice_id="matthew", locale="en-US", gender="masculine", polyglot=True),
+        SimpleNamespace(
+            voice_id="kiara",
+            locale="en-IN",
+            gender="feminine",
+            polyglot=False,
+            other_locales=["hi-IN"],
+        ),
+    ]
+    client = SimpleNamespace(
+        model="amazon.nova-2-5-sonic",
+        capabilities=SimpleNamespace(default_voice_id="matthew"),
+        list_voices=lambda: voices,
+    )
+    built: list[bool] = []
+    monkeypatch.setattr(screen_module, "build_client", lambda: built.append(True))
+    monkeypatch.setattr(screen_module, "build_voice_client", lambda: client)
+
+    async with SampleApp().run_test(size=(120, 50)) as pilot:
+        pilot.app.show_screen("speech_to_speech")
+        await pilot.pause()
+        screen = pilot.app.query_one(screen_module.SpeechToSpeechScreen)
+        screen.query_one("#voice", Button).press()
+        await _wait_for(pilot, lambda: isinstance(pilot.app.screen, ChoiceModal))
+        labels = [label for label, _ in pilot.app.screen._options]
+        assert labels[0] == "model default (matthew)"
+        assert "kiara · en-IN · feminine · also hi-IN" in labels
+        assert "matthew · en-US · masculine · speaks every language" in labels
+        assert not built
+        pilot.app.screen.dismiss("kiara")
+        await pilot.pause()
+        assert screen._voice_id == "kiara"
+        # The only engine was selected, as Start would select it.
+        assert os.environ["SPEECH_TO_SPEECH_ENGINE"] == "nova-sonic"
+
+
+def test_voice_client_is_built_with_the_model_check_off(offline_env, monkeypatch):
+    pytest.importorskip("ai_api_unified.speech_to_speech")
+    from ai_api_unified import AIFactory
+
+    from sample_ai_api_unified.tui.screens import speech_to_speech as screen_module
+
+    _speech_env(monkeypatch)
+    monkeypatch.setenv("SPEECH_TO_SPEECH_ENGINE", "nova-sonic")
+    monkeypatch.setenv("SPEECH_TO_SPEECH_MODEL_NAME", "amazon.nova-2-sonic-v1:0")
+    calls: list[dict] = []
+    monkeypatch.setattr(
+        AIFactory, "get_ai_speech_to_speech_client", lambda **kwargs: calls.append(kwargs)
+    )
+    screen_module.build_voice_client()
+    assert calls == [
+        {
+            "model_name": "amazon.nova-2-sonic-v1:0",
+            "speech_to_speech_engine": "nova-sonic",
+            "config": {"model_check": {"mode": "off"}},
+        }
+    ]
 
 
 async def test_speech_status_names_the_end_and_warns_before_idle(offline_env, monkeypatch):
