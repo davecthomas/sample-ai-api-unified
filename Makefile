@@ -10,6 +10,10 @@
 LOCAL_LIB ?= ../ai_api_unified
 EXTRAS ?= openai,google_gemini,bedrock,anthropic,azure_tts,elevenlabs,video_frames,similarity_score,middleware-pii-redaction
 POETRY ?= poetry
+# botocore reads an `aws login` profile (AWS_PROFILE) only with its CRT extra,
+# which the library's bedrock extra does not pull in. Installed beside the
+# library so pip matches it to the library's boto3.
+AWS_CRT ?= botocore[crt]
 PIP := $(POETRY) run pip
 
 .PHONY: help venv env setup setup-local setup-pypi use-local use-pypi run run-local run-pypi \
@@ -45,11 +49,11 @@ env:
 	fi
 
 use-local:
-	$(PIP) install --quiet -e "$(LOCAL_LIB)[$(EXTRAS)]"
+	$(PIP) install --quiet -e "$(LOCAL_LIB)[$(EXTRAS)]" "$(AWS_CRT)"
 	@$(MAKE) --no-print-directory which
 
 use-pypi:
-	$(PIP) install --quiet --upgrade "ai-api-unified[$(EXTRAS)]"
+	$(PIP) install --quiet --upgrade "ai-api-unified[$(EXTRAS)]" "$(AWS_CRT)"
 	@$(MAKE) --no-print-directory which
 
 spacy-model:

@@ -2,13 +2,16 @@
 
 from sample_ai_api_unified import catalog
 
-# Engine selector strings accepted by the library's provider registry.
+# Engine selector strings accepted by the library's provider registry (4.4.0).
 VALID_SELECTORS = {
     "completions": {
         "openai",
         "openai-responses",
+        "openai-compatible",
+        "azure-openai",
         "claude",
         "google-gemini",
+        "bedrock",
         "llama",
         "anthropic",
         "mistral",
@@ -18,7 +21,7 @@ VALID_SELECTORS = {
         "rerank",
         "canvas",
     },
-    "embeddings": {"openai", "titan", "google-gemini"},
+    "embeddings": {"openai", "titan", "google-gemini", "voyage"},
     "images": {"openai", "bedrock", "nova", "nova-canvas", "google-gemini"},
     "videos": {"openai", "google-gemini", "bedrock", "nova", "nova-reel"},
     "voice": {"openai", "google", "azure", "elevenlabs"},
@@ -135,3 +138,47 @@ def test_no_chatgpt_ui_labels_in_model_lists():
 def test_bedrock_llama_ids_use_inference_profile_prefix():
     llama = catalog.engine_for("completions", "llama")
     assert all(model.startswith("us.meta.") for model in llama.models)
+
+
+def test_gateway_engine_uses_openai_compatible_settings(monkeypatch):
+    """The gateway route is the library's openai-compatible engine pointed at
+    ai-api-unified-http, so its keys are that engine's settings."""
+    provider = catalog.provider_for_engine("completions", "openai-compatible")
+    assert provider is catalog.PROVIDERS["gateway"]
+    names = [key.name for key in provider.env_keys]
+    assert names == ["OPENAI_COMPATIBLE_BASE_URL", "OPENAI_COMPATIBLE_API_KEY"]
+    base_url = provider.env_keys[0]
+    assert not base_url.secret and base_url.default == catalog.GATEWAY_LOCAL_BASE_URL
+
+    monkeypatch.delenv("OPENAI_COMPATIBLE_BASE_URL", raising=False)
+    monkeypatch.delenv("OPENAI_COMPATIBLE_API_KEY", raising=False)
+    assert not catalog.provider_configured(provider)
+    monkeypatch.setenv("OPENAI_COMPATIBLE_BASE_URL", catalog.GATEWAY_LOCAL_BASE_URL)
+    monkeypatch.setenv("OPENAI_COMPATIBLE_API_KEY", "local-dev-key")
+    assert catalog.provider_configured(provider)
+
+
+def test_gateway_models_are_bare_engine_ids():
+    """The gateway lists every engine as a bare id in /openai/v1/models; the
+    library's model check refuses an id the list lacks."""
+    gateway = catalog.engine_for("completions", "openai-compatible")
+    completions_selectors = VALID_SELECTORS["completions"]
+    assert gateway.models and all(model in completions_selectors for model in gateway.models)
+
+
+def test_pricing_provider_maps_catalog_keys():
+    assert catalog.pricing_provider("aws") == "bedrock"
+    assert catalog.pricing_provider("google") == "google"
+    assert catalog.pricing_provider("gateway") is None
+
+
+def test_aws_profile_replaces_static_keys(monkeypatch):
+    provider = catalog.PROVIDERS["aws"]
+    for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("AWS_PROFILE", raising=False)
+    assert not catalog.provider_configured(provider)
+
+    monkeypatch.setenv("AWS_PROFILE", "ai-api-unified")
+    assert catalog.required_env_keys(provider) == catalog.AWS_PROFILE_KEYS
+    assert catalog.provider_configured(provider)

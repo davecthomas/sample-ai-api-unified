@@ -23,6 +23,11 @@ class EnvKey:
     must_be_file: bool = False
 
 
+# Where `make serve` in the ai-api-unified-http checkout listens. The library
+# accepts plain http only for localhost; a remote gateway needs https.
+GATEWAY_LOCAL_BASE_URL = "http://localhost:8080/openai/v1"
+
+
 @dataclass(frozen=True)
 class Provider:
     key: str
@@ -81,7 +86,37 @@ PROVIDERS: dict[str, Provider] = {
         env_keys=(EnvKey("ELEVEN_LABS_API_KEY"),),
         key_url="https://elevenlabs.io/app/settings/api-keys",
     ),
+    # ai-api-unified-http serves OpenAI's chat API at /openai/v1, so the
+    # library's openai-compatible engine reaches it with a base URL and the
+    # gateway's own key. The gateway holds the provider keys.
+    "gateway": Provider(
+        key="gateway",
+        label="ai-api-unified-http gateway",
+        env_keys=(
+            EnvKey("OPENAI_COMPATIBLE_BASE_URL", secret=False, default=GATEWAY_LOCAL_BASE_URL),
+            EnvKey("OPENAI_COMPATIBLE_API_KEY"),
+        ),
+        key_url="https://github.com/davecthomas/ai-api-unified-http#authentication",
+        note=(
+            "Run `make serve` in ai-api-unified-http for a local gateway at "
+            f"{GATEWAY_LOCAL_BASE_URL} with the key local-dev-key."
+        ),
+    ),
 }
+
+# The catalog's provider keys, as the library's pricing registry names them.
+# The gateway has no entry: the model it runs is chosen on the gateway side.
+_PRICING_PROVIDERS: dict[str, str] = {
+    "openai": "openai",
+    "anthropic": "anthropic",
+    "google": "google",
+    "aws": "bedrock",
+}
+
+
+def pricing_provider(provider_key: str) -> str | None:
+    """The pricing registry's provider name for a catalog provider, or None."""
+    return _PRICING_PROVIDERS.get(provider_key)
 
 
 @dataclass(frozen=True)
@@ -91,6 +126,33 @@ class Engine:
     models: tuple[str, ...] = ()
     default_model: str = ""
     note: str = ""
+
+
+# Chat Completions and the Responses API serve the same OpenAI models. The
+# library lists the deprecated ones until their shutdown dates; retired ones
+# (o4-mini, gpt-4.1-nano) are gone and fail fast.
+OPENAI_COMPLETIONS_MODELS: tuple[str, ...] = (
+    "gpt-6-astra",
+    "gpt-6.1-sol",
+    "gpt-6.1-terra",
+    "gpt-6-sol",
+    "gpt-6-luna",
+    "gpt-5.6-sol",
+    "gpt-5.6-terra",
+    "gpt-5.6-luna",
+    "gpt-5.5",
+    "gpt-5.4",
+    "gpt-5.4-mini",
+    "gpt-5.4-nano",
+    "gpt-5.2",
+    "gpt-5",
+    "gpt-5-mini",
+    "gpt-5-nano",
+    "gpt-4.1",
+    "gpt-4.1-mini",
+    "gpt-4o",
+    "gpt-4o-mini",
+)
 
 
 @dataclass(frozen=True)
@@ -112,44 +174,26 @@ CAPABILITIES: dict[str, Capability] = {
             Engine(
                 "openai",
                 "openai",
-                (
-                    "gpt-5",
-                    "gpt-5-mini",
-                    "gpt-5-nano",
-                    "gpt-4.1",
-                    "gpt-4.1-mini",
-                    "gpt-4.1-nano",
-                    # o4-mini-high (in the library's list) is a ChatGPT UI label,
-                    # not an API model ID, so it is deliberately omitted here.
-                    "o4-mini",
-                    "gpt-4o",
-                    "gpt-4o-mini",
-                ),
-                "gpt-4o-mini",
+                OPENAI_COMPLETIONS_MODELS,
+                "gpt-5.6-luna",
+                note="gpt-6-astra and gpt-6.1-* take tools only on openai-responses",
             ),
             Engine(
                 "openai-responses",
                 "openai",
-                (
-                    "gpt-5",
-                    "gpt-5-mini",
-                    "gpt-5-nano",
-                    "gpt-4.1",
-                    "gpt-4.1-mini",
-                    "gpt-4.1-nano",
-                    "o4-mini",
-                    "gpt-4o",
-                    "gpt-4o-mini",
-                ),
-                "gpt-4o-mini",
+                OPENAI_COMPLETIONS_MODELS,
+                "gpt-5.6-luna",
                 note="OpenAI Responses API (successor to Chat Completions)",
             ),
             Engine(
                 "claude",
                 "anthropic",
                 (
-                    "claude-fable-5-1",
+                    "claude-fable-5-2",
                     "claude-opus-5-5",
+                    "claude-sonnet-5-5",
+                    "claude-haiku-5-5",
+                    "claude-fable-5-1",
                     "claude-fable-5",
                     "claude-opus-5",
                     "claude-sonnet-5",
@@ -166,6 +210,9 @@ CAPABILITIES: dict[str, Capability] = {
                 "google-gemini",
                 "google",
                 (
+                    "gemini-4-carbon",
+                    "gemini-4-argon",
+                    "gemini-4-hydrogen",
                     "gemini-3.8-flash",
                     "gemini-3.7-flash",
                     "gemini-3.6-flash",
@@ -177,12 +224,47 @@ CAPABILITIES: dict[str, Capability] = {
                     "gemini-2.5-flash",
                     "gemini-2.5-flash-lite",
                 ),
-                "gemini-3.7-flash",
+                "gemini-3.8-flash",
+            ),
+            Engine(
+                "openai-compatible",
+                "gateway",
+                # Bare engine ids, each answered by that engine's default model
+                # on the gateway. The gateway's /openai/v1/models always lists
+                # them, which the library's configured-model check requires.
+                ("claude", "google-gemini", "openai", "openai-responses", "bedrock"),
+                "claude",
+                note="Through the ai-api-unified-http gateway",
+            ),
+            Engine(
+                "bedrock",
+                "aws",
+                (
+                    "us.amazon.ergo-1.0",
+                    "global.amazon.ergo-1.0",
+                    "us.amazon.nova-2-lite-v1:0",
+                    "amazon.nova-micro-v1:0",
+                    "amazon.nova-lite-v1:0",
+                    "amazon.nova-pro-v1:0",
+                    "amazon.nova-premier-v1:0",
+                    "deepseek.v3.2",
+                    "us.deepseek.r1-v1:0",
+                    "qwen.qwen3-next-80b-a3b",
+                    "qwen.qwen3-235b-a22b-2507-v1:0",
+                    "qwen.qwen3-coder-next",
+                    "qwen.qwen3-32b-v1:0",
+                    "zai.glm-5",
+                    "zai.glm-4.7",
+                    "zai.glm-4.7-flash",
+                ),
+                "amazon.nova-lite-v1:0",  # the library's own Bedrock default
+                note="Any Bedrock model: Ergo, Nova, DeepSeek, Qwen, GLM, Claude",
             ),
             Engine(
                 "nova",
                 "aws",
                 (
+                    "us.amazon.nova-2-lite-v1:0",
                     "amazon.nova-micro-v1:0",
                     "amazon.nova-lite-v1:0",
                     "amazon.nova-pro-v1:0",
@@ -194,9 +276,18 @@ CAPABILITIES: dict[str, Capability] = {
             Engine(
                 "anthropic",
                 "aws",
-                ("us.anthropic.claude-3-5-haiku-20241022-v1:0",),
-                "us.anthropic.claude-3-5-haiku-20241022-v1:0",
-                note="Routed through AWS Bedrock",
+                (
+                    "us.anthropic.claude-fable-5-2",
+                    "us.anthropic.claude-fable-5-1",
+                    "us.anthropic.claude-opus-5-5",
+                    "us.anthropic.claude-sonnet-5-5",
+                    "us.anthropic.claude-haiku-5-5",
+                    "us.anthropic.claude-opus-5",
+                    "us.anthropic.claude-sonnet-5",
+                    "us.anthropic.claude-3-5-haiku-20241022-v1:0",
+                ),
+                "us.anthropic.claude-haiku-5-5",
+                note="Claude routed through AWS Bedrock",
             ),
             Engine(
                 "llama",
@@ -266,17 +357,31 @@ CAPABILITIES: dict[str, Capability] = {
         engine_env="IMAGE_ENGINE",
         model_env="IMAGE_MODEL_NAME",
         engines=(
-            Engine("openai", "openai", ("gpt-image-1", "dall-e-3", "dall-e-2"), "gpt-image-1"),
+            Engine(
+                "openai",
+                "openai",
+                (
+                    "gpt-image-2.6-sunburst",
+                    "gpt-image-2.6-flare",
+                    "gpt-image-2.5-sunburst",
+                    "gpt-image-2.5-flare",
+                    "gpt-image-2",
+                    "gpt-image-1.5",
+                    "gpt-image-1-mini",
+                ),
+                "gpt-image-2.5-sunburst",
+            ),
             Engine(
                 "google-gemini",
                 "google",
                 (
+                    "gemini-nano-banana-2.1",
                     "gemini-3.1-flash-image",
                     "gemini-3.1-flash-lite-image",
                     "gemini-3-pro-image",
                     "gemini-2.5-flash-image",
                 ),
-                "gemini-3.1-flash-image",
+                "gemini-nano-banana-2.1",
             ),
             Engine(
                 "nova-canvas",
@@ -293,7 +398,9 @@ CAPABILITIES: dict[str, Capability] = {
         engine_env="VIDEO_ENGINE",
         model_env="VIDEO_MODEL_NAME",
         engines=(
-            Engine("openai", "openai", ("sora-2", "sora-2-pro"), "sora-2"),
+            # OpenAI shut Sora down on 2026-09-24 with no replacement, so no
+            # model is offered. The engine stays so the menus match the registry.
+            Engine("openai", "openai", note="Sora is retired; OpenAI video calls fail"),
             Engine(
                 "google-gemini",
                 "google",
@@ -334,7 +441,7 @@ CAPABILITIES: dict[str, Capability] = {
                 # No default_model: selecting the engine must not overwrite a
                 # user's DEFAULT_GEMINI_TTS_MODEL; the model submenu still
                 # offers these.
-                ("gemini-2.5-pro-tts", "gemini-2.5-flash-tts"),
+                ("gemini-2.5-pro-tts", "gemini-2.5-flash-tts", "gemini-3.1-flash-tts-preview"),
                 note="Model set via DEFAULT_GEMINI_TTS_MODEL",
             ),
             Engine("azure", "azure"),
@@ -372,12 +479,28 @@ def google_uses_service_account() -> bool:
 # Backwards-compatible private alias.
 _google_uses_service_account = google_uses_service_account
 
+# With a named AWS profile (an `aws login` or SSO profile, say), boto3 resolves
+# credentials from ~/.aws and the static key variables are not needed. boto3
+# reads static keys before the profile, so they must be unset in that mode.
+AWS_PROFILE_KEYS: tuple[EnvKey, ...] = (
+    EnvKey("AWS_PROFILE", secret=False),
+    EnvKey("AWS_REGION", secret=False, optional=True, default="us-east-1"),
+)
+
+
+def aws_uses_profile() -> bool:
+    """True when AWS_PROFILE names a profile for boto3's credential chain."""
+    return bool(os.environ.get("AWS_PROFILE", "").strip())
+
 
 def required_env_keys(provider: Provider) -> tuple[EnvKey, ...]:
     """The env keys a provider needs, honoring Google's service-account mode
-    where GOOGLE_APPLICATION_CREDENTIALS replaces the API key."""
+    (GOOGLE_APPLICATION_CREDENTIALS replaces the API key) and AWS profile mode
+    (AWS_PROFILE replaces the static access keys)."""
     if provider.key == "google" and _google_uses_service_account():
         return GOOGLE_SERVICE_ACCOUNT_KEYS
+    if provider.key == "aws" and aws_uses_profile():
+        return AWS_PROFILE_KEYS
     return provider.env_keys
 
 

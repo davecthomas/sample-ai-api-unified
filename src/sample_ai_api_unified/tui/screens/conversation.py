@@ -49,6 +49,11 @@ FAIL_FAST_TIMEOUT_SECONDS = 10.0
 # request fails with a real 404 (fallback_reason MODEL_UNAVAILABLE). That reason
 # is off by default, so the demo turns it on for this one client.
 FAILOVER_DEMO_MODEL = "no-such-model-failover-demo"
+# Since library 3.1 the factory checks every configured model when it builds a
+# client and refuses a primary the provider reports missing, so the demo's
+# client would never be built. This per-call models document (library 3.32)
+# turns the check off for the demo's client only.
+FAILOVER_DEMO_CONFIG = {"model_check": {"mode": "off"}}
 
 # A tiny, safe, deterministic "backend" for the tool-use demo. The model decides
 # when to call the tool; the app executes it locally and feeds the result back.
@@ -395,6 +400,7 @@ class ConversationScreen(CapabilityScreen):
                 model_name=FAILOVER_DEMO_MODEL,
                 fallbacks=[(fallback.GEMINI_FALLBACK_ENGINE, fallback.GEMINI_FALLBACK_MODEL)],
                 fallback_on={*DEFAULT_FALLBACK_REASONS, AiFallbackReason.MODEL_UNAVAILABLE},
+                config=FAILOVER_DEMO_CONFIG,
             )
             message = self.query_one("#message", Input).value.strip() or SAMPLE_MESSAGE
             turn = await asyncio.to_thread(

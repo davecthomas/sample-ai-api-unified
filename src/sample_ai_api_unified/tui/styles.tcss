@@ -157,6 +157,11 @@ OnboardingModal, ChoiceModal, ConfirmModal {
     padding: 0 0 1 0;
 }
 
+#dialog-note {
+    padding: 0 0 1 0;
+    color: $text-muted;
+}
+
 #dialog-buttons {
     height: auto;
     align-horizontal: right;

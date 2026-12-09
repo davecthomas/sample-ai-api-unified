@@ -9,10 +9,12 @@ the middleware system at work.
 OpenAI, Anthropic Claude, Google Gemini, and AWS Bedrock for LLM completions,
 multi-turn conversations with tool calling, structured output, automatic model
 fallback, embeddings, image generation, video generation, and text-to-speech.
-It targets ai-api-unified 2.35.
+It targets ai-api-unified 4.4, and can also send its completions through the
+[ai-api-unified-http](https://github.com/davecthomas/ai-api-unified-http)
+gateway (1.41) instead of calling providers directly.
 
 Out of the box, completions run on Anthropic Claude (`claude-opus-5`) with
-Google Gemini (`gemini-3.7-flash`) as the fallback. Embeddings, images, video,
+Google Gemini (`gemini-3.8-flash`) as the fallback. Embeddings, images, video,
 and voice run on Google, since Anthropic does not offer those. Change any of it
 from the Providers screen.
 
@@ -39,7 +41,7 @@ expanding it scrolls it into view.
 | Video generation | Blocking `generate_video`, explicit submit/poll/download job control, frame extraction |
 | Voice | TTS through your speakers with per-provider voice pickers, speech-to-text roundtrip |
 | Middleware | Form-based profile editor that generates the YAML config, live observability event pane, per-call cost events (`emit_cost` → `ai_api_call_cost` on the cost topic), PII redaction demos with fabricated PII |
-| Providers & models | Engine/model switching at runtime, in-app API-key onboarding saved to `.env`, completions `retry_policy` selector (`COMPLETIONS_RETRY_POLICY`), model fallback chain to Gemini (`COMPLETIONS_FALLBACKS`, `COMPLETIONS_FALLBACK_ON`) |
+| Providers & models | Engine/model switching at runtime, in-app API-key onboarding saved to `.env`, completions `retry_policy` selector (`COMPLETIONS_RETRY_POLICY`), model fallback chain to Gemini (`COMPLETIONS_FALLBACKS`, `COMPLETIONS_FALLBACK_ON`), completions through the ai-api-unified-http gateway (`openai-compatible`) |
 | Model fallback | `AiFallbackCompletions` built by the factory from `COMPLETIONS_FALLBACKS`; a live failover demo on the conversation screen; `turn.provider_engine` / `turn.model_name` and `last_route` show which model answered |
 
 Every provider call renders a live pane showing elapsed time and, when the
@@ -105,7 +107,7 @@ raises `AiProviderCapabilityUnsupportedError`; every screen shows that as a
 yellow capability note naming the gate rather than as a red failure.
 
 On the same screen, **Fallback chain…** sets up model fallback (library 2.32).
-It writes `COMPLETIONS_FALLBACKS=google-gemini:gemini-3.7-flash` to `.env`,
+It writes `COMPLETIONS_FALLBACKS=google-gemini:gemini-3.8-flash` to `.env`,
 and asks for Google credentials first if they are missing. You can fail over
 on outages, rate limits, exhausted quota, and rejected API keys (the library
 default), add `model_unavailable` to also fail over on an unknown or retired
@@ -120,7 +122,10 @@ The conversation screen's **Failover demo** shows a failover without waiting
 for an outage. It builds a client whose primary is the current engine with a
 model id that does not exist, and Gemini as the fallback. It also turns on
 `model_unavailable` for that one client, so the primary's real 404 moves the
-request to Gemini. The result names the chain and the model that served the
+request to Gemini. Since library 3.1 the factory checks every configured model
+when it builds a client and refuses a primary the provider reports missing, so
+the demo passes a per-call models document (`config={"model_check": {"mode":
+"off"}}`) that turns the check off for its client only. The result names the chain and the model that served the
 turn. With the observability middleware on, the pane shows the failed call.
 The library also logs the move as `ai_fallback_event=failover`.
 
@@ -136,6 +141,9 @@ embedding distance measures.
 - macOS `afplay` (or `ffplay`/`aplay` on Linux) for TTS playback
 - API keys for the providers you want to try — the app walks you through
   getting and saving each key the first time you use a provider
+- Optional: a running [ai-api-unified-http](https://github.com/davecthomas/ai-api-unified-http)
+  gateway, to send completions through it (see
+  [The ai-api-unified-http gateway](#the-ai-api-unified-http-gateway))
 
 ## Setup
 
@@ -224,16 +232,54 @@ engine option:
 
 | Capability | Engines |
 | --- | --- |
-| Completions | `openai` and `openai-responses` (GPT-5/4.1/o4/4o families via Chat Completions or the Responses API), `claude` (native Anthropic Messages API: Fable 5.1/5, Opus 5.5/5/4.8/4.7/4.6, Sonnet 5/4.6, Haiku 4.5 — streams and counts tokens), `google-gemini` (Gemini 3.8/3.7/3.6/3.5 Flash, 3.5/3.1 Flash-Lite, 3.1 Pro preview, 2.5 Pro/Flash/Flash-Lite), and the Bedrock-routed `nova`, `anthropic`, `llama`, `mistral`, `cohere`, `ai21` |
+| Completions | `openai` and `openai-responses` (GPT-6.1/6/5.6/5.5/5.4/5.2/5 and the deprecated 4.1/4o, via Chat Completions or the Responses API; `gpt-5.6-luna` by default), `claude` (native Anthropic Messages API: Fable 5.2/5.1/5, Opus 5.5/5/4.8/4.7/4.6, Sonnet 5.5/5/4.6, Haiku 5.5/4.5 — streams and counts tokens), `google-gemini` (Gemini 4 Carbon/Argon/Hydrogen, 3.8/3.7/3.6/3.5 Flash, 3.5/3.1 Flash-Lite, 3.1 Pro preview, 2.5 Pro/Flash/Flash-Lite), `openai-compatible` (the [gateway](#the-ai-api-unified-http-gateway)), `bedrock` (any Bedrock model: Amazon Ergo, Nova and Nova 2 Lite, DeepSeek, Qwen, GLM), and the Bedrock-routed `nova`, `anthropic` (Claude 5.x on Bedrock), `llama`, `mistral`, `cohere`, `ai21` |
 | Embeddings | `openai` (3 models), `google-gemini` (`gemini-embedding-001`, multimodal `gemini-embedding-2`), `titan` (v1, v2) |
-| Images | `openai` (`gpt-image-1`, DALL-E 2/3), `google-gemini` (`gemini-3.1-flash-image`, `gemini-3.1-flash-lite-image`, `gemini-3-pro-image`, `gemini-2.5-flash-image`), `nova-canvas` |
-| Videos | `openai` (`sora-2`, `sora-2-pro`), `google-gemini` (Developer-API Veo models: `veo-3.1-generate-preview`, `veo-3.1-fast-generate-preview`, `veo-3.1-lite-generate-preview`), `nova-reel` |
+| Images | `openai` (`gpt-image-2.6`/`2.5` Sunburst and Flare, `gpt-image-2`, `gpt-image-1.5`, `gpt-image-1-mini`), `google-gemini` (`gemini-nano-banana-2.1`, `gemini-3.1-flash-image`, `gemini-3.1-flash-lite-image`, `gemini-3-pro-image`, `gemini-2.5-flash-image`), `nova-canvas` |
+| Videos | `openai` (no models: OpenAI retired Sora on 2026-09-24), `google-gemini` (Developer-API Veo models: `veo-3.1-generate-preview`, `veo-3.1-fast-generate-preview`, `veo-3.1-lite-generate-preview`), `nova-reel` |
 | Voice | `openai`, `google` (Gemini TTS models), `azure`, `elevenlabs` |
 
 Every model menu also takes a custom model name, so new releases are usable
 before this catalog updates. A registry-sync test
 (`tests/test_catalog_registry_sync.py`) fails if the catalog drifts from the
-installed library.
+installed library, or if a menu offers a model the library's pricing registry
+marks retired.
+
+When a saved model has been retired (an `.env` written by an older build, say
+`gpt-image-1` or an Imagen model), the screen switches it to the engine's
+default before the call and says so. Deprecated models still run until their
+shutdown date and are left alone.
+
+## The ai-api-unified-http gateway
+
+[ai-api-unified-http](https://github.com/davecthomas/ai-api-unified-http) runs
+this library as an HTTP service that holds the provider keys. It serves OpenAI's
+chat API at `/openai/v1`, so the library's `openai-compatible` engine reaches it
+with a base URL and the gateway's own key. The completions, conversation, and
+structured screens then run through the gateway. Embeddings, images, video, and
+voice still call providers directly.
+
+1. Start a gateway. From an ai-api-unified-http checkout, `make serve` listens on
+   `http://localhost:8080` with the key `local-dev-key`.
+2. On **Providers & models**, switch Completions to `openai-compatible`. The key
+   dialog fills in `OPENAI_COMPATIBLE_BASE_URL` with the local address; enter
+   the key. Both are saved to `.env`.
+3. Pick a model: `claude`, `google-gemini`, `openai`, `openai-responses`, or
+   `bedrock`. Each is a bare engine id that the gateway answers with that
+   engine's default model.
+
+Limits of this route, with gateway 1.41 and library 4.4:
+
+- **Model ids are bare engine names.** The library checks the configured model
+  against the server's `/models` list when it builds a client. The gateway lists
+  only bare engine ids and the models its own `models.json` selects, so `auto`
+  (difficulty routing) and `<engine>:<model>` ids are refused with "not
+  available and cannot be pruned", even though the gateway would serve them.
+- **No cost in the app.** The gateway prices each call (`X-AI-Cost-USD` and
+  `ai_api_unified.usd_cost` on the response), but the library's
+  `openai-compatible` engine does not read them, and it cannot price a bare
+  engine id.
+- Plain `http://` is accepted only for `localhost`; a remote gateway needs
+  `https://`.
 
 ## Middleware
 
@@ -260,10 +306,18 @@ library expects to `config/middleware.yaml`, and points
   (the exact URL is printed in the error), then retry after a minute.
 - **Bedrock engines fail with credential errors**: AWS session tokens
   (`AWS_SESSION_TOKEN`) expire; refresh them and update `.env` via the
-  Providers & models menu.
-- **OpenAI voice**: ai-api-unified 2.6.0's `AIVoiceOpenAI` references an
-  undefined `user` field; the app shims it at client creation until the
-  library ships a fix.
+  Providers & models menu. Or set `AWS_PROFILE` to a profile in `~/.aws` (an
+  `aws login` or SSO profile) and leave the static key variables unset: boto3
+  reads static keys before the profile. With `AWS_PROFILE` set, the app treats
+  AWS as configured without static keys.
+- **OpenAI voice on an old library**: ai-api-unified 2.6.0's `AIVoiceOpenAI`
+  references an undefined `user` field; the app shims it at client creation.
+  Current releases define it, and the shim does nothing.
+- **`... is set in the environment or .env; settings other than secrets live in
+  models.json` in the log**: library 3.5 deprecated the `.env` selection keys
+  (`COMPLETIONS_ENGINE` and the rest) in favor of `models.json`. They still work
+  and still override the file, so the warning is harmless. The app keeps them in
+  `.env` so a menu change applies at once; the warning goes to `./logs` only.
 - **Imagen or Veo failures on a fresh key**: image and video generation need
   a billing-enabled Google project; free-tier AI Studio keys may be rejected.
 - **`Model is not found: models/veo-...` (404)**: the two Google clients serve
@@ -280,7 +334,7 @@ library expects to `config/middleware.yaml`, and points
   `GOOGLE_GEMINI_API_KEY` is set (restored afterward); with no key set it says so.
 
 - **Gemini fallback fails with `404 NOT_FOUND ... Publisher model ...
-  gemini-3.7-flash`**: under `service_account` auth, Vertex AI serves Gemini
+  gemini-3.8-flash`**: under `service_account` auth, Vertex AI serves Gemini
   3.x models from the `global` location, not from a region. Set
   `GOOGLE_LOCATION=global` in `.env`.
 

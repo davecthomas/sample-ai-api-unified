@@ -816,7 +816,7 @@ async def test_model_info_shows_structured_pricing_and_lifecycle(offline_env, mo
     import ai_api_unified
 
     class _Client:
-        model_name = "gpt-4o-mini"
+        model_name = "gpt-5.6-luna"
         max_context_tokens = 128_000
 
         @property
@@ -824,7 +824,7 @@ async def test_model_info_shows_structured_pricing_and_lifecycle(offline_env, mo
             from ai_api_unified.pricing import get_model_pricing
 
             class Caps:
-                pricing = get_model_pricing("openai", "gpt-4o-mini")
+                pricing = get_model_pricing("openai", "gpt-5.6-luna")
 
             return Caps()
 
@@ -835,7 +835,7 @@ async def test_model_info_shows_structured_pricing_and_lifecycle(offline_env, mo
         ai_api_unified.AIFactory, "get_ai_completions_client", staticmethod(lambda: _Client())
     )
     monkeypatch.setattr(
-        ai_api_unified.AIFactory, "list_completion_models", staticmethod(lambda c: ["gpt-4o-mini"])
+        ai_api_unified.AIFactory, "list_completion_models", staticmethod(lambda c: ["gpt-5.6-luna"])
     )
     monkeypatch.setenv("COMPLETIONS_ENGINE", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
@@ -1059,3 +1059,52 @@ async def test_onboarding_modal_saves_keys(offline_env, monkeypatch):
         await pilot.click("#save")
         await pilot.pause()
         assert saved == {"ELEVEN_LABS_API_KEY": "sk-fake"}
+
+
+async def test_gateway_onboarding_prefills_local_url_and_shows_note(offline_env, monkeypatch):
+    from textual.widgets import Label
+
+    from sample_ai_api_unified import catalog
+    from sample_ai_api_unified.tui.modals import OnboardingModal
+
+    saved = {}
+    monkeypatch.setattr(
+        "sample_ai_api_unified.tui.modals.onboarding.envfile.set_env_values", saved.update
+    )
+    monkeypatch.setattr(
+        "sample_ai_api_unified.tui.modals.onboarding.envfile.reload_env", lambda: None
+    )
+
+    async with SampleApp().run_test(size=(120, 44)) as pilot:
+        pilot.app.push_screen(OnboardingModal(catalog.PROVIDERS["gateway"]))
+        await pilot.pause()
+        url = pilot.app.screen.query_one("#key-OPENAI_COMPATIBLE_BASE_URL", Input)
+        assert url.value == catalog.GATEWAY_LOCAL_BASE_URL
+        assert pilot.app.screen.query_one("#key-OPENAI_COMPATIBLE_API_KEY", Input).value == ""
+        note = str(pilot.app.screen.query_one("#dialog-note", Label).renderable)
+        assert "make serve" in note and "local-dev-key" in note
+        pilot.app.screen.query_one("#key-OPENAI_COMPATIBLE_API_KEY", Input).value = "local-dev-key"
+        await pilot.click("#save")
+        await pilot.pause()
+    assert saved == {
+        "OPENAI_COMPATIBLE_BASE_URL": catalog.GATEWAY_LOCAL_BASE_URL,
+        "OPENAI_COMPATIBLE_API_KEY": "local-dev-key",
+    }
+
+
+async def test_readiness_gate_heals_a_retired_model(offline_env, monkeypatch):
+    from sample_ai_api_unified import state
+
+    healed = {}
+    monkeypatch.setattr(
+        state, "set_model", lambda capability, model: healed.update({capability: model})
+    )
+    monkeypatch.setenv("IMAGE_ENGINE", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv("IMAGE_MODEL_NAME", "dall-e-3")
+    async with SampleApp().run_test() as pilot:
+        notices = []
+        monkeypatch.setattr(pilot.app, "notify", lambda message, **kw: notices.append(message))
+        assert pilot.app.ensure_capability_ready("images") is True
+    assert healed == {"images": "gpt-image-2.5-sunburst"}
+    assert notices == ["dall-e-3 is retired; switched to gpt-image-2.5-sunburst."]

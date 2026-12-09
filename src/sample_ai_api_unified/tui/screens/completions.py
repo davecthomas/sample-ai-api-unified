@@ -20,10 +20,6 @@ CAPABILITY = "completions"
 BATCH_TIMEOUT_SECONDS = 300.0
 BATCH_POLL_SECONDS = 15.0
 
-# The pricing registry keys providers as openai/google/bedrock; the app's AWS
-# provider key maps to "bedrock" there.
-_REGISTRY_PROVIDER = {"aws": "bedrock"}
-
 # Per-call request timeouts (library 2.14). The short option is deliberately
 # below a normal round trip so the timeout error is easy to see; Bedrock has no
 # request-level timeout in boto3 and answers any of these with the typed
@@ -80,9 +76,9 @@ def _model_info(model_name: str):
     from ai_api_unified.pricing import get_model_info
 
     provider = catalog.provider_for_engine(CAPABILITY, state.current_engine(CAPABILITY))
-    if provider is None:
+    key = catalog.pricing_provider(provider.key) if provider is not None else None
+    if key is None:
         return None
-    key = _REGISTRY_PROVIDER.get(provider.key, provider.key)
     return get_model_info(key, model_name)
 
 

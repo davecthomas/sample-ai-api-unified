@@ -17,7 +17,7 @@ class _RoutedClient:
     def __init__(self, served_index):
         self.candidates = [
             aiu.AIFallbackCandidate(engine="claude", model="claude-opus-5"),
-            aiu.AIFallbackCandidate(engine="google-gemini", model="gemini-3.7-flash"),
+            aiu.AIFallbackCandidate(engine="google-gemini", model="gemini-3.8-flash"),
         ]
         self.last_route = self.candidates[served_index]
 
@@ -29,7 +29,7 @@ def test_route_note_empty_for_plain_client_and_primary():
 
 def test_route_note_names_the_fallback_that_served():
     note = fallback.route_note(_RoutedClient(1))
-    assert "google-gemini:gemini-3.7-flash" in note
+    assert "google-gemini:gemini-3.8-flash" in note
     assert "claude:claude-opus-5" in note
 
 
@@ -38,7 +38,7 @@ def test_set_and_clear_chain_round_trip(offline_env, monkeypatch):
     monkeypatch.delenv(fallback.FALLBACK_ON_ENV, raising=False)
     assert fallback.current_chain() == ""
     fallback.set_chain(fallback.GEMINI_FALLBACK, fallback.FALLBACK_ON_WITH_MODEL)
-    assert envfile.get_env(fallback.FALLBACKS_ENV) == "google-gemini:gemini-3.7-flash"
+    assert envfile.get_env(fallback.FALLBACKS_ENV) == "google-gemini:gemini-3.8-flash"
     assert "model_unavailable" in fallback.current_fallback_on()
     # Choosing the default unsets the reasons, so the library default applies.
     fallback.set_chain(fallback.GEMINI_FALLBACK, fallback.DEFAULT_FALLBACK_ON)
@@ -71,13 +71,24 @@ def test_gemini_fallback_engine_is_registered():
     assert get_ai_provider_spec("completions", fallback.GEMINI_FALLBACK_ENGINE) is not None
 
 
+def test_gemini_fallback_model_is_the_library_default_and_current():
+    """The fallback tracks the library's Gemini default, and that model is not
+    deprecated or retired in the pricing registry."""
+    from ai_api_unified.pricing import get_model_info
+
+    gemini = pytest.importorskip("ai_api_unified.completions.ai_google_gemini_completions")
+    assert fallback.GEMINI_FALLBACK_MODEL == gemini.DEFAULT_FALLBACK_MODEL
+    info = get_model_info("google", fallback.GEMINI_FALLBACK_MODEL)
+    assert info is not None and info.status.value == "active"
+
+
 async def test_failover_demo_shows_serving_candidate(offline_env, monkeypatch):
     calls = {}
 
     class _DemoClient:
         candidates = [
             aiu.AIFallbackCandidate(engine="google-gemini", model="no-such-model-failover-demo"),
-            aiu.AIFallbackCandidate(engine="google-gemini", model="gemini-3.7-flash"),
+            aiu.AIFallbackCandidate(engine="google-gemini", model="gemini-3.8-flash"),
         ]
 
         def send_conversation(self, system_prompt, messages, **kwargs):
@@ -90,7 +101,7 @@ async def test_failover_demo_shows_serving_candidate(offline_env, monkeypatch):
                     input_tokens=10, output_tokens=5, cached_input_tokens=0, total_tokens=15
                 ),
                 provider_engine="google-gemini",
-                model_name="gemini-3.7-flash",
+                model_name="gemini-3.8-flash",
             )
 
     def factory(**kwargs):
@@ -107,7 +118,10 @@ async def test_failover_demo_shows_serving_candidate(offline_env, monkeypatch):
         await pilot.pause()
         out = str(screen.query_one("#result", Static).renderable)
     assert calls["model_name"] == "no-such-model-failover-demo"
-    assert calls["fallbacks"] == [("google-gemini", "gemini-3.7-flash")]
+    assert calls["fallbacks"] == [("google-gemini", "gemini-3.8-flash")]
     assert aiu.AiFallbackReason.MODEL_UNAVAILABLE in calls["fallback_on"]
-    assert "served by google-gemini:gemini-3.7-flash" in out
+    # The configured-model check would refuse the missing primary at build
+    # time, so the demo turns it off for this one client.
+    assert calls["config"] == {"model_check": {"mode": "off"}}
+    assert "served by google-gemini:gemini-3.8-flash" in out
     assert "hashes pairs up to one root" in out

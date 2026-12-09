@@ -84,13 +84,34 @@ UNAVAILABLE_MODELS: frozenset[str] = frozenset(
 )
 
 
+def is_retired(capability_key: str, selector: str, model: str) -> bool:
+    """True when the installed library's pricing registry lists the model as
+    retired for this engine's provider.
+
+    A retired model fails fast in the library (or 404s at the provider), so a
+    value an older build of the app persisted (gpt-image-1, o4-mini, an Imagen
+    model) is healed like the names in UNAVAILABLE_MODELS. Deprecated models
+    still run until their shutdown date and are left alone.
+    """
+    provider = catalog.provider_for_engine(capability_key, selector)
+    registry_provider = catalog.pricing_provider(provider.key) if provider else None
+    if registry_provider is None or not model:
+        return False
+    try:
+        from ai_api_unified.pricing import get_model_info
+    except ImportError:
+        return False
+    info = get_model_info(registry_provider, model)
+    return info is not None and info.status.value == "retired"
+
+
 def resolve_model(capability_key: str) -> tuple[str, bool]:
     """Resolve the model to use for the current engine without writing anything.
 
     Returns ``(model, needs_persist)``. The library reads the model from the
     environment on every factory call and falls back to its own default when the
     variable is unset — and that default can be a model that no longer runs. So
-    when the persisted model is unset or a known-unavailable model, resolve to
+    when the persisted model is unset, known-unavailable, or retired, resolve to
     the engine's default and flag that it should be persisted. Custom engines
     and user-chosen custom models are left as-is.
     """
@@ -101,9 +122,35 @@ def resolve_model(capability_key: str) -> tuple[str, bool]:
     if engine is None or not engine.default_model:
         return current_model(capability_key), False  # custom/unknown engine
     model = current_model(capability_key)
-    if (not model or model in UNAVAILABLE_MODELS) and model != engine.default_model:
+    if (not model or _unusable(capability_key, selector, model)) and model != engine.default_model:
         return engine.default_model, True
     return model, False
+
+
+def _unusable(capability_key: str, selector: str, model: str) -> bool:
+    return model in UNAVAILABLE_MODELS or is_retired(capability_key, selector, model)
+
+
+def heal_retired_model(capability_key: str) -> tuple[str, str] | None:
+    """Replace a persisted model that no longer runs with the engine default.
+
+    Returns ``(old, new)`` when it replaced one, else None. An unset model is
+    left for the library to default, and custom engines are never touched.
+    Every screen's readiness gate calls this before a provider call, so a
+    model the provider has shut down is swapped for a working one instead of
+    failing.
+    """
+    selector = current_engine(capability_key)
+    engine = catalog.engine_for(capability_key, selector) if selector else None
+    if engine is None or not engine.default_model:
+        return None
+    model = current_model(capability_key)
+    if not model or model == engine.default_model:
+        return None
+    if not _unusable(capability_key, selector, model):
+        return None
+    set_model(capability_key, engine.default_model)
+    return model, engine.default_model
 
 
 def ensure_supported_model(capability_key: str) -> str:
