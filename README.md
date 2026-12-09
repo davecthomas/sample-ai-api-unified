@@ -270,15 +270,19 @@ shutdown date and are left alone.
 
 The Speech-to-speech screen holds a live spoken conversation with Amazon Nova
 Sonic through `AIFactory.get_ai_speech_to_speech_client()`. Press **Start** and
-speak; pause and the model answers. Talk over it to interrupt: the app drops
-the reply audio it has not played yet. **Stop** ends the session and shows its
+speak; pause and the model answers. **Stop** ends the session and shows its
 length, token counts, and cost (about two cents a minute). A session lasts at
 most 8 minutes.
 
-- **Use headphones.** Through speakers the model hears its own voice and stops
-  to listen.
-- **Mute mic** sends silence in place of your voice. The model's clock runs on
-  incoming audio, so the app keeps streaming while muted.
+- **Echo guard** (on by default) turns the mic off while the model talks, and
+  for half a second after. Through speakers the mic hears the model, which
+  takes its own voice for you talking over it, stops, and answers itself. With
+  the guard on you cannot interrupt by voice. With headphones, turn it off and
+  talk over the model to interrupt it; the app drops the reply audio it has not
+  played yet.
+- **Mute mic** and the echo guard send silence in place of your voice. The
+  model's clock runs on incoming audio, so the app keeps streaming while the
+  mic is off.
 - The model's words show dim while it is still speaking them, then settle on
   the words it spoke. A reply you interrupt shows struck through.
 - **get_current_time tool** offers the model a tool that returns your local
