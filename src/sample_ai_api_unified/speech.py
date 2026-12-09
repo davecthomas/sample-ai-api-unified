@@ -41,10 +41,9 @@ SENSITIVITIES: tuple[str, ...] = ("default", "high", "medium", "low")
 
 TIME_TOOL_NAME: str = "get_current_time"
 
-# Library 4.5 ends a session without user speech or typing after this long;
-# silence (mute, the echo guard) does not count as activity.
-IDLE_LIMIT_SECONDS: float = 295.0
-# Warn this long before the idle end.
+# Warn this long before a model with an idle limit (the capabilities'
+# idle_timeout_seconds, 295 s on Nova Sonic) ends a session without user
+# speech or typing. Silence (mute, the echo guard) does not count as activity.
 IDLE_WARNING_SECONDS: float = 60.0
 
 # Why a session ended (`session.end_reason`), for people.

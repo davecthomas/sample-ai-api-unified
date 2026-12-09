@@ -24,7 +24,9 @@ IMAGE_MODEL_NAME=gemini-nano-banana-2.1
 VIDEO_MODEL_NAME=veo-3.1-lite-generate-preview
 DEFAULT_GEMINI_TTS_MODEL=gemini-3.8-flash-tts
 # Amazon Nova Sonic, in us-east-1, us-west-2, eu-north-1, or ap-northeast-1
-# (AWS_REGION). Uses the AWS credentials below.
+# (AWS_REGION). Uses the AWS credentials below. For OpenAI Realtime, set
+# SPEECH_TO_SPEECH_ENGINE=openai-realtime and this to gpt-realtime-2.1; it uses
+# OPENAI_API_KEY.
 SPEECH_TO_SPEECH_MODEL_NAME=amazon.nova-2-5-sonic
 # Set it with every classifier engine: a structured-output engine (claude,
 # openai, ...) would otherwise fall back to COMPLETIONS_MODEL_NAME.

@@ -149,6 +149,32 @@ def test_nova_sonic_models_match_library():
     assert sonic.default_model == module.DEFAULT_NOVA_SONIC_MODEL
 
 
+def test_openai_realtime_menu_offers_the_active_library_models():
+    module = pytest.importorskip("ai_api_unified.speech_to_speech.ai_openai_speech_to_speech")
+    from ai_api_unified.pricing.pricing_registry import DICT_MODEL_INFO
+
+    realtime = catalog.engine_for("speech_to_speech", "openai-realtime")
+    supported = module.AIOpenAIRealtimeSpeechToSpeech.SUPPORTED_SPEECH_TO_SPEECH_MODELS
+    active = {
+        model for model in supported if DICT_MODEL_INFO[("openai", model)].status.value == "active"
+    }
+    assert set(realtime.models) == active
+    assert realtime.models[0] == realtime.default_model == module.DEFAULT_OPENAI_REALTIME_MODEL
+
+
+def test_every_speech_to_speech_engine_is_offered():
+    pytest.importorskip("ai_api_unified.speech_to_speech")
+    from ai_api_unified.ai_provider_registry import DICT_TUPLE_AI_PROVIDER_REGISTRY
+
+    registered = {
+        engine
+        for capability, engine in DICT_TUPLE_AI_PROVIDER_REGISTRY
+        if capability == "speech_to_speech"
+    }
+    offered = {engine.selector for engine in catalog.CAPABILITIES["speech_to_speech"].engines}
+    assert offered == registered
+
+
 # ── classification ───────────────────────────────────────────────────
 
 

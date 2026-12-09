@@ -10,7 +10,7 @@ OpenAI, Anthropic Claude, Google Gemini, and AWS Bedrock for LLM completions,
 multi-turn conversations with tool calling, structured output, classification
 with probabilities, automatic model fallback, embeddings, image generation,
 video generation, text-to-speech, and live spoken conversations with Amazon
-Nova Sonic. It targets ai-api-unified 4.10, and can also send its completions
+Nova Sonic or OpenAI Realtime. It targets ai-api-unified 4.10, and can also send its completions
 through the
 [ai-api-unified-http](https://github.com/davecthomas/ai-api-unified-http)
 gateway (1.41) instead of calling providers directly.
@@ -18,9 +18,9 @@ gateway (1.41) instead of calling providers directly.
 Out of the box, completions run on Anthropic Claude (`claude-opus-5`) with
 Google Gemini (`gemini-3.8-flash`) as the fallback. Embeddings, images, video,
 and voice run on Google, since Anthropic does not offer those. Classification
-runs on Google's Gemini Decisions API, and speech-to-speech runs on AWS
-Bedrock. Change any of it from the Providers
-screen.
+runs on Google's Gemini Decisions API, and speech-to-speech runs on Amazon
+Nova Sonic, with OpenAI Realtime as the other engine. Change any of it from the
+Providers screen.
 
 The TUI has sidebar navigation, a collapsible observability pane, and modal
 dialogs, with a screen for each capability: completions, structured responses,
@@ -45,7 +45,7 @@ expanding it scrolls it into view.
 | Image generation | `generate_images` with per-provider properties (aspect ratio, size) |
 | Video generation | Blocking `generate_video`, explicit submit/poll/download job control, frame extraction |
 | Voice | TTS through your speakers with per-provider voice pickers, speech-to-text roundtrip |
-| Speech-to-speech | `AIFactory.get_ai_speech_to_speech_client()`, `open_session(AISpeechSessionConfig)` with a system prompt, voice, turn-detection sensitivity, and an `AITool`; `send_audio` from the microphone, `events()` for reply audio, both sides' transcripts, interruptions, tool calls, and usage; `send_tool_result`; the session's `usage`, cost, `duration_seconds`, and `end_reason` |
+| Speech-to-speech | `AIFactory.get_ai_speech_to_speech_client()` for Nova Sonic or OpenAI Realtime, `open_session(AISpeechSessionConfig)` with a system prompt, voice, turn-detection sensitivity, and an `AITool`; `send_audio` from the microphone, `events()` for reply audio, both sides' transcripts, interruptions, tool calls, and usage; `send_tool_result`; the session's `usage`, cost, `duration_seconds`, and `end_reason` |
 | Middleware | Form-based profile editor that generates the YAML config, live observability event pane, per-call cost events (`emit_cost` → `ai_api_call_cost` on the cost topic), PII redaction demos with fabricated PII |
 | Providers & models | Engine/model switching at runtime, in-app API-key onboarding saved to `.env`, completions `retry_policy` selector (`COMPLETIONS_RETRY_POLICY`), model fallback chain to Gemini (`COMPLETIONS_FALLBACKS`, `COMPLETIONS_FALLBACK_ON`), completions through the ai-api-unified-http gateway (`openai-compatible`) |
 | Model fallback | `AiFallbackCompletions` built by the factory from `COMPLETIONS_FALLBACKS`; a live failover demo on the conversation screen; `turn.provider_engine` / `turn.model_name` and `last_route` show which model answered |
@@ -145,9 +145,10 @@ embedding distance measures.
 
 - Python 3.11–3.13 and [Poetry](https://python-poetry.org/)
 - macOS `afplay` (or `ffplay`/`aplay` on Linux) for TTS playback
-- For Speech-to-speech: Python 3.12 or later, a microphone and speakers
-  (headphones work best), and AWS credentials with access to Amazon Nova Sonic
-  in `us-east-1`, `us-west-2`, `eu-north-1`, or `ap-northeast-1`. Audio goes
+- For Speech-to-speech: a microphone and speakers (headphones work best), and
+  either an OpenAI API key for OpenAI Realtime, or Python 3.12 or later and AWS
+  credentials with access to Amazon Nova Sonic in `us-east-1`, `us-west-2`,
+  `eu-north-1`, or `ap-northeast-1`. Audio goes
   through `sounddevice`, whose wheels bundle PortAudio on macOS and Windows; on
   Linux install `libportaudio2`.
 - API keys for the providers you want to try — the app walks you through
@@ -165,8 +166,8 @@ make setup-pypi    # app deps + latest ai-api-unified release from PyPI
 ```
 
 Both targets install every provider extra (OpenAI, Anthropic, Google Gemini,
-Bedrock, Bedrock speech, Azure TTS, ElevenLabs, video frames, similarity, PII
-redaction) and
+Bedrock, Bedrock speech, OpenAI speech, Azure TTS, ElevenLabs, TypeSafe, video
+frames, similarity, PII redaction) and
 the `en_core_web_sm` spaCy model used by PII detection.
 
 `make env` seeds `.env` from the local library checkout when one exists,
@@ -257,7 +258,7 @@ engine option:
 | Videos | `openai` (no models: OpenAI retired Sora on 2026-09-24), `google-gemini` (Developer-API Veo models: `veo-3.1-generate-preview`, `veo-3.1-fast-generate-preview`, `veo-3.1-lite-generate-preview`), `nova-reel` |
 | Classification | `google-gemini-decisions` (`gemini-decision-1`), `openai-decisions` (`gpt-6-luna`, public beta), `jev` (TypeSafe; pick-one questions only), and through structured output `claude`, `google-gemini`, `openai`, `openai-responses`, `openai-compatible`, and `bedrock` (Ergo, DeepSeek, Qwen, GLM) |
 | Voice | `openai`, `google` (`gemini-3.8-flash-tts` by default, `gemini-3.8-flash-lite-tts`, and three Gemini TTS models Google retires in 2027), `azure`, `elevenlabs` |
-| Speech-to-speech | `nova-sonic` (`amazon.nova-2-5-sonic` by default, `amazon.nova-2-sonic-v1:0`) |
+| Speech-to-speech | `nova-sonic` (`amazon.nova-2-5-sonic` by default, `amazon.nova-2-sonic-v1:0`), `openai-realtime` (`gpt-realtime-2.1` by default, `gpt-realtime-2.1-mini`, `gpt-realtime-1.5`) |
 
 Every model menu also takes a custom model name, so new releases are usable
 before this catalog updates. A registry-sync test
@@ -321,12 +322,19 @@ Decisions API. `jev` needs `TYPESAFE_API_KEY`.
 ## Speech-to-speech
 
 The Speech-to-speech screen holds a live spoken conversation with Amazon Nova
-Sonic through `AIFactory.get_ai_speech_to_speech_client()`. Press **Start** and
-speak; pause and the model answers. **Stop** ends the session and shows its
-length, token counts, and cost (about two cents a minute). A session lasts at
-most 8 minutes, and ends after about 5 minutes without speech: silence, muted
-or from the echo guard, does not count. The status line warns a minute before
-that idle end.
+Sonic or OpenAI Realtime through `AIFactory.get_ai_speech_to_speech_client()`.
+Press **Start** and speak; pause and the model answers. **Stop** ends the
+session and shows its length, token counts, and cost.
+
+| | Nova Sonic | OpenAI Realtime |
+| --- | --- | --- |
+| Credentials | AWS (an `AWS_PROFILE` works), Python 3.12 or later | `OPENAI_API_KEY` |
+| Longest session | 8 minutes | 60 minutes |
+| Ends without speech | after about 5 minutes; the status line warns a minute before | never |
+| Speech tokens per million, in / out | $3 / $12 | $32 / $64 (`gpt-realtime-2.1`), $10 / $20 (`-mini`) |
+| Voices | 16; some speak every language | 10; every one speaks every language |
+
+Silence, muted or from the echo guard, does not count as speech.
 
 - **Echo guard** (on by default) turns the mic off while the model talks, and
   for half a second after. Through speakers the mic hears the model, which
@@ -342,15 +350,16 @@ that idle end.
 - **get_current_time tool** offers the model a tool that returns your local
   date and time, so "what time is it?" makes a tool call you can watch in the
   transcript.
-- **Model…**, **Voice…** (16 Nova Sonic voices), the system prompt, and
-  **turn detection** (`high` answers after short pauses, `low` waits longer)
-  apply to the next session. Voice… lists each voice's locale, gender, and
-  the other languages it speaks, and needs no AWS credentials: the list is
-  the library's own. Start needs them.
+- **Engine…**, **Model…**, **Voice…**, the system prompt, and **turn
+  detection** (`high` answers after short pauses, `low` waits longer) apply to
+  the next session. Engine… marks an engine that cannot start here and says
+  why. Voice… lists each voice's locale, gender, and the other languages it
+  speaks, and needs no credentials: the list is the library's own. Start
+  needs them.
 
-The library has no default speech-to-speech engine, so the first Start sets
-`SPEECH_TO_SPEECH_ENGINE=nova-sonic` in `.env`. AWS credentials come from the
-same settings as Bedrock completions; an `AWS_PROFILE` works.
+The library has no default speech-to-speech engine. The first Start, or the
+first Voice…, picks the first engine that can start here, Nova Sonic before
+OpenAI Realtime, and saves it as `SPEECH_TO_SPEECH_ENGINE` in `.env`.
 
 ## The ai-api-unified-http gateway
 
@@ -436,9 +445,10 @@ library expects to `config/middleware.yaml`, and points
   screen runs the call with a temporary `api_key` override when
   `GOOGLE_GEMINI_API_KEY` is set (restored afterward); with no key set it says so.
 
-- **Classification says `429 quota_exhausted`**: the provider account has run
-  out of credits. Compare engines shows it once per engine; add credits with
-  the provider, or pick another engine with **Engine…**.
+- **Classification says `429 quota_exhausted`, or speech-to-speech says
+  `credit_balance_exhausted`**: the provider account has run out of credits.
+  Compare engines shows it once per engine; add credits with the provider, or
+  pick another engine with **Engine…**.
 - **Speech-to-speech hears nothing**: on macOS the app that runs it (your
   terminal, or the one running `make serve`) needs microphone access in System
   Settings > Privacy & Security > Microphone. Without it the mic records

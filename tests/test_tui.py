@@ -1100,18 +1100,19 @@ async def test_readiness_gate_heals_a_retired_model(offline_env, monkeypatch):
 # ── speech-to-speech ─────────────────────────────────────────────────
 
 
-def _speech_env(monkeypatch, *, aws_profile: str = "test-profile") -> None:
+def _speech_env(monkeypatch, *, aws_profile: str = "test-profile", openai_key: str = "") -> None:
     # setenv records the original so teardown undoes the screen's own writes.
     monkeypatch.setenv("SPEECH_TO_SPEECH_ENGINE", "")
     monkeypatch.setenv("SPEECH_TO_SPEECH_MODEL_NAME", "")
     monkeypatch.setenv("AWS_PROFILE", aws_profile)
+    monkeypatch.setenv("OPENAI_API_KEY", openai_key)
     for key in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"):
         monkeypatch.setenv(key, "")
-    # The screen refuses Python 3.11 (test_speech_screen_needs_python_312), and
+    # Nova Sonic needs Python 3.12 (test_speech_screen_needs_python_312), and
     # CI runs 3.11. These tests drive the screen past that gate with fakes.
     from sample_ai_api_unified.tui.screens import speech_to_speech as screen_module
 
-    monkeypatch.setattr(screen_module, "MIN_PYTHON", (3, 0))
+    monkeypatch.setattr(screen_module, "min_python", lambda selector: None)
 
 
 async def _wait_for(pilot, predicate, attempts: int = 200) -> None:
@@ -1166,7 +1167,7 @@ async def test_speech_screen_runs_a_conversation(offline_env, monkeypatch):
         screen = pilot.app.query_one(screen_module.SpeechToSpeechScreen)
         screen.query_one("#start", Button).press()
         await _wait_for(pilot, lambda: audio.on_mic is not None)
-        # The only engine is selected on first use, with its default model.
+        # The first engine with credentials is selected, with its default model.
         assert os.environ["SPEECH_TO_SPEECH_ENGINE"] == "nova-sonic"
         assert os.environ["SPEECH_TO_SPEECH_MODEL_NAME"] == "amazon.nova-2-5-sonic"
         config = client.opened_with
@@ -1200,7 +1201,7 @@ async def test_speech_screen_without_aws_credentials_does_not_start(offline_env,
         screen = pilot.app.query_one(screen_module.SpeechToSpeechScreen)
         screen.query_one("#start", Button).press()
         await pilot.pause()
-        assert "AWS credentials" in screen._last_result
+        assert "nova-sonic needs AWS Bedrock credentials" in screen._last_result
         assert not built
         assert not screen.query_one("#start", Button).disabled
 
@@ -1276,7 +1277,7 @@ async def test_speech_voice_picker_lists_voices_without_aws_credentials(offline_
         pilot.app.screen.dismiss("kiara")
         await pilot.pause()
         assert screen._voice_id == "kiara"
-        # The only engine was selected, as Start would select it.
+        # No engine has credentials, so the first is selected, as Start would.
         assert os.environ["SPEECH_TO_SPEECH_ENGINE"] == "nova-sonic"
 
 
@@ -1320,6 +1321,12 @@ async def test_speech_status_names_the_end_and_warns_before_idle(offline_env, mo
             usage=None, duration_seconds=260.0, seconds_since_user_activity=250.0
         )
         screen._live = live
+        # A model with no idle limit (OpenAI Realtime) gets no warning.
+        screen._idle_seconds = None
+        screen._redraw_status()
+        status = str(screen.query_one("#s2s-status", Static).renderable)
+        assert "without speech" not in status
+        screen._idle_seconds = 295  # Nova Sonic
         screen._redraw_status()
         status = str(screen.query_one("#s2s-status", Static).renderable)
         assert "ends in 45 s without speech" in status
@@ -1327,6 +1334,11 @@ async def test_speech_status_names_the_end_and_warns_before_idle(offline_env, mo
         screen._redraw_status(live, ended=True)
         status = str(screen.query_one("#s2s-status", Static).renderable)
         assert "reached the model's session limit after 4:20" in status
+        # A session that never opened (no credits, bad key) does not stay "connecting".
+        unopened = speech.LiveConversation(None, None, None)
+        screen._redraw_status(unopened, ended=True)
+        status = str(screen.query_one("#s2s-status", Static).renderable)
+        assert status == "could not connect"
         screen._live = None
 
 
@@ -1335,7 +1347,8 @@ async def test_speech_screen_needs_python_312(offline_env, monkeypatch):
 
     from sample_ai_api_unified.tui.screens import speech_to_speech as screen_module
 
-    monkeypatch.setattr(screen_module, "MIN_PYTHON", (99, 0))
+    _speech_env(monkeypatch)
+    monkeypatch.setattr(screen_module, "min_python", lambda selector: (99, 0))
     built: list[bool] = []
     monkeypatch.setattr(screen_module, "build_client", lambda: built.append(True))
 
@@ -1345,8 +1358,99 @@ async def test_speech_screen_needs_python_312(offline_env, monkeypatch):
         screen = pilot.app.query_one(screen_module.SpeechToSpeechScreen)
         screen.query_one("#start", Button).press()
         await pilot.pause()
-        assert "needs Python 99.0 or later" in screen._last_result
+        assert "nova-sonic needs Python 99.0 or later" in screen._last_result
         assert not built
+
+
+def test_speech_engine_unready_names_python_then_credentials(offline_env, monkeypatch):
+    from sample_ai_api_unified.tui.screens import speech_to_speech as screen_module
+
+    _speech_env(monkeypatch, aws_profile="", openai_key="sk-test")
+    assert screen_module.engine_unready("openai-realtime") == ""
+    assert screen_module.engine_unready("nova-sonic") == "no AWS Bedrock credentials"
+    monkeypatch.setattr(screen_module, "min_python", lambda selector: (99, 0))
+    assert screen_module.engine_unready("nova-sonic") == "needs Python 99.0"
+
+
+def test_speech_min_python_comes_from_the_library_registry():
+    pytest.importorskip("ai_api_unified.speech_to_speech")
+    from sample_ai_api_unified.tui.screens import speech_to_speech as screen_module
+
+    assert screen_module.min_python("nova-sonic") == (3, 12)
+    assert screen_module.min_python("openai-realtime") is None
+    assert screen_module.min_python("no-such-engine") is None
+
+
+async def test_speech_screen_starts_openai_realtime_when_only_openai_has_a_key(
+    offline_env, monkeypatch
+):
+    pytest.importorskip("ai_api_unified.speech_to_speech")
+    from types import SimpleNamespace
+
+    from speech_fakes import FakeAudio, FakeClient, FakeSession, transcript
+    from textual.widgets import Button
+
+    from sample_ai_api_unified.tui.screens import speech_to_speech as screen_module
+
+    _speech_env(monkeypatch, aws_profile="", openai_key="sk-test")
+    session = FakeSession([transcript("assistant", "Hello from Realtime.", final=True)])
+    client = FakeClient(session)
+    client.model = "gpt-realtime-2.1"
+    client.capabilities = SimpleNamespace(
+        supports_turn_detection_sensitivity=True,
+        supports_tool_use=True,
+        max_session_seconds=3600,
+        idle_timeout_seconds=None,
+    )
+    audio = FakeAudio()
+    monkeypatch.setattr(screen_module, "build_client", lambda: client)
+    monkeypatch.setattr(
+        screen_module.SpeechToSpeechScreen, "audio_factory", staticmethod(lambda: audio)
+    )
+
+    async with SampleApp().run_test(size=(120, 50)) as pilot:
+        pilot.app.show_screen("speech_to_speech")
+        await pilot.pause()
+        screen = pilot.app.query_one(screen_module.SpeechToSpeechScreen)
+        screen.query_one("#start", Button).press()
+        await _wait_for(pilot, lambda: "Hello from Realtime." in screen._last_result)
+        # Nova Sonic, first in the catalog, has no credentials here.
+        assert os.environ["SPEECH_TO_SPEECH_ENGINE"] == "openai-realtime"
+        assert os.environ["SPEECH_TO_SPEECH_MODEL_NAME"] == "gpt-realtime-2.1"
+        assert screen._idle_seconds is None and screen._limit_seconds == 3600
+        screen.query_one("#stop", Button).press()
+        await _wait_for(pilot, lambda: not screen.query_one("#start", Button).disabled)
+
+
+async def test_speech_engine_picker_switches_engine_and_resets_the_voice(offline_env, monkeypatch):
+    from textual.widgets import Button
+
+    from sample_ai_api_unified.tui.screens import speech_to_speech as screen_module
+
+    _speech_env(monkeypatch)
+    monkeypatch.setenv("SPEECH_TO_SPEECH_ENGINE", "nova-sonic")
+    monkeypatch.setenv("SPEECH_TO_SPEECH_MODEL_NAME", "amazon.nova-2-5-sonic")
+
+    async with SampleApp().run_test(size=(120, 50)) as pilot:
+        pilot.app.show_screen("speech_to_speech")
+        await pilot.pause()
+        screen = pilot.app.query_one(screen_module.SpeechToSpeechScreen)
+        screen._voice_id = "tiffany"
+        screen.query_one("#s2s-status", Static).update("could not connect")
+        screen.query_one("#engine", Button).press()
+        await _wait_for(pilot, lambda: isinstance(pilot.app.screen, ChoiceModal))
+        labels = [label for label, _ in pilot.app.screen._options]
+        assert labels[0] == "nova-sonic (current) · Amazon Nova Sonic, 8-minute sessions"
+        assert labels[1] == "openai-realtime · no OpenAI credentials"
+        pilot.app.screen.dismiss("openai-realtime")
+        await pilot.pause()
+        assert os.environ["SPEECH_TO_SPEECH_ENGINE"] == "openai-realtime"
+        assert os.environ["SPEECH_TO_SPEECH_MODEL_NAME"] == "gpt-realtime-2.1"
+        assert screen._voice_id is None
+        assert "no OpenAI credentials, so Start will not run yet" in screen._last_result
+        line = str(screen.query_one("#engine-line", Static).renderable)
+        assert "openai-realtime" in line and "gpt-realtime-2.1" in line
+        assert str(screen.query_one("#s2s-status", Static).renderable) == ""
 
 
 # ── classification ───────────────────────────────────────────────────
