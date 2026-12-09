@@ -21,7 +21,7 @@ def captured_env(monkeypatch):
 def test_set_engine_persists_engine_and_default_model(captured_env):
     state.set_engine("completions", "openai")
     assert captured_env["COMPLETIONS_ENGINE"] == "openai"
-    assert captured_env["COMPLETIONS_MODEL_NAME"] == "gpt-4o-mini"
+    assert captured_env["COMPLETIONS_MODEL_NAME"] == "gpt-5.6-luna"
 
 
 def test_set_engine_with_explicit_model(captured_env):
@@ -110,3 +110,44 @@ def test_google_voice_engine_selection_preserves_tts_model(captured_env, monkeyp
     monkeypatch.setenv("DEFAULT_GEMINI_TTS_MODEL", "gemini-2.5-flash-tts")
     state.set_engine("voice", "google")
     assert "DEFAULT_GEMINI_TTS_MODEL" not in captured_env  # no silent overwrite
+
+
+def test_retired_model_is_detected_from_library_registry():
+    pytest.importorskip("ai_api_unified")
+    assert state.is_retired("images", "openai", "gpt-image-1")
+    assert state.is_retired("completions", "openai", "o4-mini")
+    assert not state.is_retired("completions", "openai", "gpt-5.6-luna")
+    # Deprecated models still run, so they are not treated as retired.
+    assert not state.is_retired("completions", "google-gemini", "gemini-3.7-flash")
+    # Engines with no pricing provider (the gateway) are never judged.
+    assert not state.is_retired("completions", "openai-compatible", "o4-mini")
+
+
+def test_heal_retired_model_switches_to_engine_default(captured_env, monkeypatch):
+    pytest.importorskip("ai_api_unified")
+    monkeypatch.setenv("IMAGE_ENGINE", "openai")
+    monkeypatch.setenv("IMAGE_MODEL_NAME", "gpt-image-1")
+    assert state.heal_retired_model("images") == ("gpt-image-1", "gpt-image-2.5-sunburst")
+    assert captured_env["IMAGE_MODEL_NAME"] == "gpt-image-2.5-sunburst"
+
+
+def test_heal_leaves_live_unset_and_custom_models_alone(captured_env, monkeypatch):
+    pytest.importorskip("ai_api_unified")
+    monkeypatch.setenv("COMPLETIONS_ENGINE", "google-gemini")
+    monkeypatch.setenv("COMPLETIONS_MODEL_NAME", "gemini-3.7-flash")  # deprecated, still runs
+    assert state.heal_retired_model("completions") is None
+    monkeypatch.delenv("COMPLETIONS_MODEL_NAME")
+    assert state.heal_retired_model("completions") is None  # the library defaults it
+    monkeypatch.setenv("COMPLETIONS_ENGINE", "rerank")  # custom engine
+    monkeypatch.setenv("COMPLETIONS_MODEL_NAME", "o4-mini")
+    assert state.heal_retired_model("completions") is None
+    assert captured_env == {}
+
+
+def test_heal_covers_the_old_unavailable_names(captured_env, monkeypatch):
+    monkeypatch.setenv("IMAGE_ENGINE", "google-gemini")
+    monkeypatch.setenv("IMAGE_MODEL_NAME", "imagen-4.0-ultra-generate-001")
+    assert state.heal_retired_model("images") == (
+        "imagen-4.0-ultra-generate-001",
+        "gemini-nano-banana-2.1",
+    )

@@ -27,12 +27,16 @@ class OnboardingModal(ModalScreen[bool]):
         with Vertical(id="dialog"):
             yield Label(f"Configure {self._provider.label}", id="dialog-title")
             yield Label(f"Get credentials: {self._provider.key_url}", id="dialog-message")
+            if self._provider.note:
+                yield Label(self._provider.note, id="dialog-note")
             with VerticalScroll():
                 for key in self._keys:
                     suffix = " (optional)" if key.optional else ""
                     yield Label(f"{key.name}{suffix}", classes="field-label")
+                    # Pre-fill a key's default (a region, the local gateway's
+                    # URL); secrets have none.
                     yield Input(
-                        value=key.default if key.optional else "",
+                        value=key.default,
                         password=key.secret,
                         id=f"key-{key.name}",
                     )

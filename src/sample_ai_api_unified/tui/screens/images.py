@@ -49,7 +49,10 @@ class ImagesScreen(CapabilityScreen):
 
     def on_mount(self) -> None:
         engine = state.current_engine(CAPABILITY) or "unset"
-        model = state.current_model(CAPABILITY) or "provider default"
+        # Show the model the next call will use: a retired saved model is
+        # replaced by the engine default when generation starts.
+        resolved, _ = state.resolve_model(CAPABILITY)
+        model = resolved or "provider default"
         self.query_one("#engine-line", Static).update(f"engine: {engine}   model: {model}")
 
     def _generate(self, prompt: str) -> None:

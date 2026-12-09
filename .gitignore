@@ -12,6 +12,8 @@
 
 # sample-ai-api-unified
 .env
+# Copies of .env (backups like .env.bak-<date>) hold the same secrets.
+.env.*
 .venv/
 __pycache__/
 .pytest_cache/

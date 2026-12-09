@@ -32,6 +32,12 @@ The library reads its configuration from the environment on every
 fallback chain by writing `.env` and `os.environ`. It does not pass
 constructor arguments.
 
+The `openai-compatible` completions engine is the route through the
+`ai-api-unified-http` gateway (a sibling checkout): `OPENAI_COMPATIBLE_BASE_URL`
+points at the gateway's `/openai/v1` and `OPENAI_COMPATIBLE_API_KEY` is the
+gateway's key. Its model ids are bare engine names, because the library's
+configured-model check refuses an id missing from the gateway's `/models` list.
+
 The library is not declared in `pyproject.toml`. `make use-local` installs the
 sibling `../ai_api_unified` checkout in editable mode, and `make use-pypi`
 installs the latest release.

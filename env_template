@@ -2,6 +2,11 @@
 # fill these in for you (Providers & models menu). Completions default to
 # Anthropic Claude with Gemini as the fallback. Anthropic has no embeddings,
 # image, video, or voice API, so those default to Google.
+#
+# Library 3.5 deprecated these selection keys in favor of models.json. They
+# still work and still win over the file; the library logs one warning per key
+# per run, which lands in ./logs, not on screen. The app keeps them in .env so
+# every menu change applies at once.
 COMPLETIONS_ENGINE=claude
 EMBEDDING_ENGINE=google-gemini
 IMAGE_ENGINE=google-gemini
@@ -11,14 +16,14 @@ AI_VOICE_ENGINE=google
 # Model overrides (optional — providers have sensible defaults)
 COMPLETIONS_MODEL_NAME=claude-opus-5
 EMBEDDING_MODEL_NAME=gemini-embedding-001
-IMAGE_MODEL_NAME=gemini-3.1-flash-image
+IMAGE_MODEL_NAME=gemini-nano-banana-2.1
 VIDEO_MODEL_NAME=veo-3.1-lite-generate-preview
 DEFAULT_GEMINI_TTS_MODEL=gemini-2.5-pro-tts
 
 # Model fallback (library 2.32) — change or turn off from the Providers screen
 # ("Fallback chain…"). Ordered engine:model pairs tried after the primary
 # fails; blank means no chain. Each fallback engine needs its own credentials.
-COMPLETIONS_FALLBACKS=google-gemini:gemini-3.7-flash
+COMPLETIONS_FALLBACKS=google-gemini:gemini-3.8-flash
 # Failures that move a request to the next model. Leave unset to use the
 # library default (shown below), which can grow in new releases. Set it only to
 # change the list, e.g. add model_unavailable or timeout.
@@ -29,16 +34,27 @@ COMPLETIONS_FALLBACKS=google-gemini:gemini-3.7-flash
 GOOGLE_GEMINI_API_KEY=
 GOOGLE_AUTH_METHOD=api_key
 # With GOOGLE_AUTH_METHOD=service_account (Vertex AI), Gemini 3.x models such as
-# the gemini-3.7-flash fallback are served only from the global location.
+# the gemini-3.8-flash fallback are served only from the global location.
 # GOOGLE_LOCATION=global
 OPENAI_API_KEY=
 ANTHROPIC_API_KEY=
 AWS_REGION=us-east-1
+# Either static keys...
 AWS_ACCESS_KEY_ID=
 AWS_SECRET_ACCESS_KEY=
+# ...or a named profile from ~/.aws (an `aws login` or SSO profile). boto3
+# reads static keys first, so leave the two above blank when you use a profile.
+# AWS_PROFILE=
 MICROSOFT_COGNITIVE_SERVICES_API_KEY=
 MICROSOFT_COGNITIVE_SERVICES_REGION=
 ELEVEN_LABS_API_KEY=
+
+# ai-api-unified-http gateway — the `openai-compatible` completions engine.
+# The gateway holds the provider keys; the app sends its own key. A local
+# gateway (`make serve` in the ai-api-unified-http checkout) uses these values.
+# Model ids are bare engine names (claude, google-gemini, ...).
+# OPENAI_COMPATIBLE_BASE_URL=http://localhost:8080/openai/v1
+# OPENAI_COMPATIBLE_API_KEY=local-dev-key
 
 # Middleware — managed by the app's middleware profile editor.
 # AI_MIDDLEWARE_CONFIG_PATH=config/middleware.yaml

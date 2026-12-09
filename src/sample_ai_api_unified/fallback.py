@@ -17,9 +17,11 @@ from . import envfile
 FALLBACKS_ENV = "COMPLETIONS_FALLBACKS"
 FALLBACK_ON_ENV = "COMPLETIONS_FALLBACK_ON"
 
-# The app's fallback is Gemini. The library's Gemini default completions model.
+# The app's fallback is Gemini, on the library's Gemini default completions
+# model (gemini-3.7-flash until library 3.31 deprecated it).
+# tests/test_fallback.py keeps this in sync.
 GEMINI_FALLBACK_ENGINE = "google-gemini"
-GEMINI_FALLBACK_MODEL = "gemini-3.7-flash"
+GEMINI_FALLBACK_MODEL = "gemini-3.8-flash"
 GEMINI_FALLBACK = f"{GEMINI_FALLBACK_ENGINE}:{GEMINI_FALLBACK_MODEL}"
 
 # The library default (DEFAULT_FALLBACK_REASONS; auth_rejected joined in 2.33):
