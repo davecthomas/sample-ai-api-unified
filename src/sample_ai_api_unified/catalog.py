@@ -136,6 +136,14 @@ class Engine:
     note: str = ""
 
 
+# OpenAI Realtime models (library 4.7). gpt-realtime-2 and gpt-realtime are
+# deprecated, so the menu leaves them out.
+OPENAI_REALTIME_MODELS: tuple[str, ...] = (
+    "gpt-realtime-2.1",
+    "gpt-realtime-2.1-mini",
+    "gpt-realtime-1.5",
+)
+
 # Chat Completions and the Responses API serve the same OpenAI models. The
 # library lists the deprecated ones until their shutdown dates; retired ones
 # (o4-mini, gpt-4.1-nano) are gone and fail fast.
@@ -569,7 +577,8 @@ CAPABILITIES: dict[str, Capability] = {
         ),
     ),
     # The library has no default speech-to-speech engine: SPEECH_TO_SPEECH_ENGINE
-    # must name one, so the screen selects the only engine on first use.
+    # must name one, so the screen selects the first engine with credentials
+    # on first use.
     "speech_to_speech": Capability(
         key="speech_to_speech",
         label="Speech-to-speech",
@@ -581,7 +590,15 @@ CAPABILITIES: dict[str, Capability] = {
                 "aws",
                 ("amazon.nova-2-5-sonic", "amazon.nova-2-sonic-v1:0"),
                 "amazon.nova-2-5-sonic",
-                note="Amazon Nova Sonic; runs in us-east-1, us-west-2, eu-north-1, ap-northeast-1",
+                # Runs in us-east-1, us-west-2, eu-north-1, and ap-northeast-1 (AWS_REGION).
+                note="Amazon Nova Sonic, 8-minute sessions",
+            ),
+            Engine(
+                "openai-realtime",
+                "openai",
+                OPENAI_REALTIME_MODELS,
+                "gpt-realtime-2.1",
+                note="OpenAI Realtime, hour-long sessions",
             ),
         ),
     ),

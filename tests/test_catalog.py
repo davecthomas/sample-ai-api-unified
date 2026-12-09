@@ -25,7 +25,7 @@ VALID_SELECTORS = {
     "images": {"openai", "bedrock", "nova", "nova-canvas", "google-gemini"},
     "videos": {"openai", "google-gemini", "bedrock", "nova", "nova-reel"},
     "voice": {"openai", "google", "azure", "elevenlabs"},
-    "speech_to_speech": {"nova-sonic"},
+    "speech_to_speech": {"nova-sonic", "openai-realtime"},
     "classification": {
         "openai-decisions",
         "google-gemini-decisions",

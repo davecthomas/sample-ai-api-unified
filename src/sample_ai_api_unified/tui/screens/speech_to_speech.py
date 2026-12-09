@@ -1,4 +1,5 @@
-"""Speech-to-speech screen: a live spoken conversation with Amazon Nova Sonic.
+"""Speech-to-speech screen: a live spoken conversation with Amazon Nova Sonic
+or OpenAI Realtime.
 
 The session runs as an async worker on Textual's event loop. ``speech``
 owns the session loop, the audio devices, and the transcript; this screen
@@ -23,14 +24,35 @@ from ..modals import ChoiceModal
 from .base import CapabilityScreen, format_call_error
 
 CAPABILITY = "speech_to_speech"
-# The library's bedrock_speech extra installs no Nova Sonic SDK before 3.12.
-MIN_PYTHON = (3, 12)
 IDLE_HINT = (
-    "[dim]Press Start, then speak. Both sides' words appear here. A minute costs "
-    "about two cents.\n\nThe echo guard turns the mic off while the model talks, "
-    "so through speakers it does not hear itself. With headphones, turn it off to "
-    "interrupt the model by talking over it.[/dim]"
+    "[dim]Press Start, then speak. Both sides' words appear here, and the line "
+    "under the controls shows the running cost.\n\nThe echo guard turns the mic "
+    "off while the model talks, so through speakers it does not hear itself. With "
+    "headphones, turn it off to interrupt the model by talking over it.[/dim]"
 )
+
+
+def min_python(selector: str) -> tuple[int, int] | None:
+    """The oldest Python the engine's extra installs on, from the library's
+    registry: Nova Sonic's AWS SDK needs 3.12, OpenAI Realtime runs on 3.11."""
+    try:
+        from ai_api_unified.ai_provider_registry import get_ai_provider_spec
+
+        return get_ai_provider_spec(CAPABILITY, selector).tuple_min_python
+    except Exception:  # noqa: BLE001 - an unknown engine: let the library report it
+        return None
+
+
+def engine_unready(selector: str) -> str:
+    """Why the engine cannot start here ("" when it can): an old Python, or
+    no credentials for its provider."""
+    oldest = min_python(selector)
+    if oldest is not None and sys.version_info < oldest:
+        return f"needs Python {oldest[0]}.{oldest[1]}"
+    provider = catalog.provider_for_engine(CAPABILITY, selector)
+    if provider is not None and not catalog.provider_configured(provider):
+        return f"no {provider.label} credentials"
+    return ""
 
 
 def build_client() -> Any:
@@ -45,7 +67,7 @@ def build_voice_client() -> Any:
 
     The voices are the library's own catalog, so listing them needs no
     credentials. The library's model check, which build_client runs, needs
-    AWS credentials to reach Nova Sonic; this client is built with it off.
+    the provider's credentials; this client is built with it off.
     Starting a session still goes through build_client.
     """
     from ai_api_unified import AIFactory
@@ -77,6 +99,8 @@ class SpeechToSpeechScreen(CapabilityScreen):
     _live: speech.LiveConversation | None = None
     _timer: Timer | None = None
     _limit_seconds: int | None = None
+    # The model's limit on time without user speech; None: it has none.
+    _idle_seconds: int | None = None
 
     def compose_body(self) -> ComposeResult:
         yield Static("", classes="field-label", id="engine-line")
@@ -98,6 +122,7 @@ class SpeechToSpeechScreen(CapabilityScreen):
         with Horizontal(classes="actions"):
             yield Button("Start", variant="primary", id="start")
             yield Button("Stop", variant="error", id="stop", disabled=True)
+            yield Button("Engine…", id="engine")
             yield Button("Model…", id="model")
             yield Button("Voice…", id="voice")
         with Horizontal(classes="form-row"):
@@ -131,44 +156,94 @@ class SpeechToSpeechScreen(CapabilityScreen):
     def _set_running(self, running: bool) -> None:
         self.query_one("#start", Button).disabled = running
         self.query_one("#stop", Button).disabled = not running
-        for widget_id in ("#model", "#voice", "#system-prompt", "#sensitivity", "#time-tool"):
+        for widget_id in (
+            "#engine",
+            "#model",
+            "#voice",
+            "#system-prompt",
+            "#sensitivity",
+            "#time-tool",
+        ):
             self.query_one(widget_id).disabled = running
 
-    def _select_only_engine(self) -> None:
-        """SPEECH_TO_SPEECH_ENGINE has no library default, so the first Start
-        selects the catalog's engine when there is just one."""
-        if state.current_engine(CAPABILITY):
-            return
+    def _select_engine(self) -> str:
+        """SPEECH_TO_SPEECH_ENGINE has no library default, so first use
+        selects the first engine that can start here, or the first engine."""
+        selector = state.current_engine(CAPABILITY)
+        if selector:
+            return selector
         engines = catalog.CAPABILITIES[CAPABILITY].engines
-        if len(engines) == 1:
-            state.set_engine(CAPABILITY, engines[0].selector)
-            self.app.notify(f"Speech-to-speech engine set to {engines[0].selector}.")
+        ready = [engine for engine in engines if not engine_unready(engine.selector)]
+        chosen = (ready or list(engines))[0]
+        state.set_engine(CAPABILITY, chosen.selector)
+        self.app.notify(f"Speech-to-speech engine set to {chosen.selector}.")
+        self._show_engine_line()
+        return chosen.selector
 
-    def _python_ok(self) -> bool:
-        if sys.version_info < MIN_PYTHON:
+    def _python_ok(self, selector: str) -> bool:
+        oldest = min_python(selector)
+        if oldest is not None and sys.version_info < oldest:
             self.set_result(
                 "result",
-                f"[yellow]Speech-to-speech needs Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]} "
-                f"or later; this app runs on {sys.version_info.major}."
-                f"{sys.version_info.minor}.[/yellow]",
+                f"[yellow]{selector} needs Python {oldest[0]}.{oldest[1]} or later; "
+                f"this app runs on {sys.version_info.major}.{sys.version_info.minor}. "
+                "Pick another engine with Engine….[/yellow]",
             )
             return False
         return True
 
     def _ready(self) -> bool:
-        if not self._python_ok():
+        selector = self._select_engine()
+        if not self._python_ok(selector):
             return False
-        self._select_only_engine()
-        self._show_engine_line()
         if self.app.ensure_capability_ready(CAPABILITY):  # type: ignore[attr-defined]
             self._show_engine_line()
             return True
+        provider = catalog.provider_for_engine(CAPABILITY, selector)
+        label = provider.label if provider else selector
+        profile = " (an AWS_PROFILE works)" if provider and provider.key == "aws" else ""
         self.set_result(
             "result",
-            "[yellow]Speech-to-speech needs AWS credentials: configure the AWS "
-            "provider on the Providers screen (an AWS_PROFILE works).[/yellow]",
+            f"[yellow]{selector} needs {label} credentials: configure the {label} "
+            f"provider on the Providers screen{profile}, or pick another engine "
+            "with Engine….[/yellow]",
         )
         return False
+
+    @on(Button.Pressed, "#engine")
+    def _pick_engine(self) -> None:
+        current = state.current_engine(CAPABILITY)
+        options: list[tuple[str, str]] = []
+        for engine in catalog.CAPABILITIES[CAPABILITY].engines:
+            reason = engine_unready(engine.selector)
+            label = engine.selector
+            if engine.selector == current:
+                label += " (current)"
+            label += f" · {reason}" if reason else f" · {engine.note}"
+            options.append((label, engine.selector))
+
+        def chosen(selector: str | None) -> None:
+            if not selector:
+                return
+            if selector != current:
+                state.set_engine(CAPABILITY, selector)
+                # Voices differ by engine; go back to the new model's default.
+                self._voice_id = None
+                self._show_engine_line()
+                # The last session's status was the other engine's.
+                self.query_one("#s2s-status", Static).update("")
+            # Picking an engine without credentials is allowed: Voice… lists
+            # its voices without them. Start checks again.
+            reason = engine_unready(selector)
+            if not reason:
+                self.set_result("result", IDLE_HINT)
+                return
+            fix = " Add them on the Providers screen." if reason.startswith("no ") else ""
+            self.set_result(
+                "result", f"[yellow]{selector}: {reason}, so Start will not run yet.{fix}[/yellow]"
+            )
+
+        self.app.push_screen(ChoiceModal("Speech-to-speech engine", options), chosen)
 
     @on(Button.Pressed, "#model")
     def _pick_model(self) -> None:
@@ -194,10 +269,8 @@ class SpeechToSpeechScreen(CapabilityScreen):
     @on(Button.Pressed, "#voice")
     def _pick_voice(self) -> None:
         # The voices list without credentials; only Start needs them.
-        if not self._python_ok():
+        if not self._python_ok(self._select_engine()):
             return
-        self._select_only_engine()
-        self._show_engine_line()
 
         def show(client: Any) -> None:
             default = client.capabilities.default_voice_id
@@ -254,7 +327,7 @@ class SpeechToSpeechScreen(CapabilityScreen):
 
             live: speech.LiveConversation | None = None
             try:
-                # Building the client reads AWS credentials from disk.
+                # Building the client can read credentials from disk (AWS).
                 client = await asyncio.to_thread(build_client)
                 capabilities = client.capabilities
                 config = AISpeechSessionConfig(
@@ -277,6 +350,8 @@ class SpeechToSpeechScreen(CapabilityScreen):
                 live.echo_guard = self.query_one("#echo-guard", Switch).value
                 self._live = live
                 self._limit_seconds = capabilities.max_session_seconds
+                # Library 4.6: Nova Sonic ends a silent session at 295 s.
+                self._idle_seconds = getattr(capabilities, "idle_timeout_seconds", None)
                 self._timer = self.set_interval(0.5, self._redraw_status)
                 if use_tool and not capabilities.supports_tool_use:
                     live.transcript.note(f"[{client.model} takes no tools; the time tool is off]")
@@ -323,7 +398,10 @@ class SpeechToSpeechScreen(CapabilityScreen):
             return
         session = live.session
         parts: list[str] = []
-        if ended and session is not None:
+        if ended and session is None:
+            # open_session failed; the result pane shows the provider's error.
+            parts.append("could not connect")
+        elif ended:
             reason = speech.END_REASONS.get(session.end_reason or "", "ended")
             parts.append(f"{reason} after {speech.format_clock(session.duration_seconds)}")
         else:
@@ -340,11 +418,13 @@ class SpeechToSpeechScreen(CapabilityScreen):
                 )
                 parts.append(f"{speech.format_clock(session.duration_seconds)}{limit}")
                 idle = getattr(session, "seconds_since_user_activity", None)
+                limit = self._idle_seconds
                 if (
-                    isinstance(idle, (int, float))
-                    and idle > speech.IDLE_LIMIT_SECONDS - speech.IDLE_WARNING_SECONDS
+                    limit
+                    and isinstance(idle, (int, float))
+                    and idle > limit - speech.IDLE_WARNING_SECONDS
                 ):
-                    left = max(0, int(speech.IDLE_LIMIT_SECONDS - idle))
+                    left = max(0, int(limit - idle))
                     parts.append(f"[yellow]ends in {left} s without speech[/yellow]")
         # The session keeps the running total; the last usage event is the fallback.
         usage = getattr(session, "usage", None) or live.usage
