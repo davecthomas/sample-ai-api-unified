@@ -1,7 +1,7 @@
 [project]
 name = "sample-ai-api-unified"
-version = "0.10.0"
-description = "Textual TUI sample app for ai-api-unified: one Python API across OpenAI, Anthropic Claude, Google Gemini, and AWS Bedrock for completions, tool use, structured output, model fallback, embeddings, image, video, and voice."
+version = "0.11.0"
+description = "Textual TUI sample app for ai-api-unified: one Python API across OpenAI, Anthropic Claude, Google Gemini, and AWS Bedrock for completions, tool use, structured output, classification, model fallback, embeddings, image, video, and voice."
 authors = [{ name = "Dave Thomas" }]
 license = { text = "MIT" }
 readme = "README.md"
@@ -18,6 +18,7 @@ keywords = [
     "model-fallback",
     "tool-calling",
     "structured-output",
+    "classification",
     "embeddings",
     "image-generation",
     "video-generation",

@@ -147,3 +147,88 @@ def test_nova_sonic_models_match_library():
     supported = module.AINovaSonicSpeechToSpeech.SUPPORTED_SPEECH_TO_SPEECH_MODELS
     assert set(sonic.models) == set(supported)
     assert sonic.default_model == module.DEFAULT_NOVA_SONIC_MODEL
+
+
+# ── classification ───────────────────────────────────────────────────
+
+
+def test_classification_engines_match_the_registry():
+    from ai_api_unified.ai_provider_registry import DICT_TUPLE_AI_PROVIDER_REGISTRY
+
+    registered = {
+        engine
+        for capability, engine in DICT_TUPLE_AI_PROVIDER_REGISTRY
+        if capability == "classification"
+    }
+    offered = {engine.selector for engine in catalog.CAPABILITIES["classification"].engines}
+    # The Bedrock-Claude engine classifies only through structured output,
+    # which the library enables there for Claude 4.5/4.6 and not the Claude 5
+    # models the app offers, so the menu leaves it out.
+    assert registered - offered == {"anthropic"}
+    assert offered <= registered
+
+
+def test_decisions_and_jev_models_match_library():
+    openai_module = pytest.importorskip(
+        "ai_api_unified.classification.ai_openai_decisions_classifier"
+    )
+    gemini_module = pytest.importorskip(
+        "ai_api_unified.classification.ai_google_gemini_decisions_classifier"
+    )
+    jev_module = pytest.importorskip("ai_api_unified.classification.ai_typesafe_jev_classifier")
+    for selector, models, default in (
+        (
+            "openai-decisions",
+            openai_module.FROZENSET_DECISIONS_MODELS,
+            openai_module.DECISIONS_DEFAULT_MODEL,
+        ),
+        (
+            "google-gemini-decisions",
+            gemini_module.FROZENSET_GEMINI_DECISIONS_MODELS,
+            gemini_module.GEMINI_DECISIONS_DEFAULT_MODEL,
+        ),
+        ("jev", jev_module.TUPLE_JEV_MODELS, jev_module.JEV_DEFAULT_MODEL),
+    ):
+        engine = catalog.engine_for("classification", selector)
+        assert set(engine.models) == set(models), selector
+        assert engine.default_model == default, selector
+
+
+def test_structured_output_classifier_models_are_library_models():
+    claude_module = pytest.importorskip("ai_api_unified.completions.ai_anthropic_completions")
+    gemini_module = pytest.importorskip("ai_api_unified.completions.ai_google_gemini_completions")
+    bedrock_module = pytest.importorskip("ai_api_unified.completions.ai_bedrock_completions")
+    claude_models = claude_module.AICompletionsCapabilitiesAnthropic.DICT_ANTHROPIC_CONTEXT_WINDOWS
+    assert set(catalog.CLAUDE_CLASSIFIER_MODELS) <= set(claude_models)
+    assert set(catalog.GEMINI_CLASSIFIER_MODELS) <= set(gemini_module.GEMINI_MODEL_SPECS)
+    markers = bedrock_module.AICompletionsCapabilitiesBedrock.TUPLE_STRUCTURED_OUTPUT_MODEL_MARKERS
+    for model in catalog.BEDROCK_CLASSIFIER_MODELS:
+        assert any(marker in model for marker in markers), f"{model} has no structured output"
+    assert set(catalog.BEDROCK_CLASSIFIER_MODELS) <= set(
+        catalog.engine_for("completions", "bedrock").models
+    )
+
+
+def test_classifier_menus_lead_with_active_models():
+    """The curated classifier menus and every engine default avoid deprecated models."""
+    from ai_api_unified.pricing import get_model_info
+
+    def deprecated(selector: str, model: str) -> bool:
+        provider = catalog.provider_for_engine("classification", selector)
+        registry = catalog.pricing_provider(provider.key) if provider else None
+        info = get_model_info(registry, model) if registry else None
+        return info is not None and info.status.value == "deprecated"
+
+    for engine in catalog.CAPABILITIES["classification"].engines:
+        assert not deprecated(engine.selector, engine.default_model), engine.selector
+        if engine.selector in ("claude", "google-gemini", "bedrock"):
+            for model in engine.models:
+                assert not deprecated(engine.selector, model), f"{engine.selector}:{model}"
+
+
+def test_google_voice_models_include_the_library_defaults():
+    module = pytest.importorskip("ai_api_unified.voice.ai_voice_google")
+    google = catalog.engine_for("voice", "google")
+    cls = module.AIVoiceGoogle
+    assert set(cls.TUPLE_GENERATE_CONTENT_TTS_MODELS) <= set(google.models)
+    assert google.models[0] == cls.DEFAULT_TTS_MODEL

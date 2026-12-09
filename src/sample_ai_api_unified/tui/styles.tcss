@@ -113,6 +113,11 @@ DataTable {
     margin: 0 2 0 0;
 }
 
+/* The classification case picker names the case, so it needs the room. */
+#case {
+    width: 64;
+}
+
 /* Observability pane: collapsed by default so the response gets the room. */
 #obs-panel {
     height: auto;
