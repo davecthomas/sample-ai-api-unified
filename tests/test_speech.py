@@ -7,6 +7,7 @@ the mic and speakers, so no network, AWS credentials, or PortAudio is needed.
 from __future__ import annotations
 
 import asyncio
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -134,6 +135,8 @@ async def test_conversation_streams_mic_plays_reply_and_answers_tools():
     live = speech.LiveConversation(
         FakeClient(session), CONFIG, audio, on_change=lambda: changes.append(live.status)
     )
+    # No speaker drains the reply here, so the echo guard would keep the mic off.
+    live.echo_guard = False
     task = asyncio.create_task(live.run())
     await _until(lambda: audio.on_mic is not None)
     audio.on_mic(b"\x01\x00" * (CHUNK // 2))
@@ -221,3 +224,52 @@ async def test_cancelling_the_worker_closes_the_session():
         await task
     assert session.close_calls == 1
     assert audio.closed
+
+
+# ── echo guard ───────────────────────────────────────────────────────
+
+
+def test_playback_is_playing_until_the_tail_passes():
+    buffer = speech.PlaybackBuffer(tail_seconds=0.05)
+    assert not buffer.is_playing
+    buffer.write(b"\x01\x00" * 4)
+    assert buffer.is_playing  # queued
+    buffer.read(8)
+    assert buffer.is_playing  # the speaker has it; its sound is still in the room
+    time.sleep(0.06)
+    assert not buffer.is_playing
+
+
+async def test_echo_guard_sends_silence_while_the_reply_plays():
+    session = FakeSession([_event("audio", audio=b"\x05\x06" * 100)])
+    audio = FakeAudio()
+    live = speech.LiveConversation(FakeClient(session), CONFIG, audio)
+    live.playback = speech.PlaybackBuffer(tail_seconds=0.05)
+    task = asyncio.create_task(live.run())
+    await _until(lambda: len(live.playback) > 0)
+    voice = b"\x7f\x7f" * (CHUNK // 2)
+    audio.on_mic(voice)
+    await _until(lambda: len(session.sent) == 1)
+    assert session.sent[0] == b"\x00" * CHUNK  # the mic would hear the model
+    live.playback.read(len(live.playback))  # the speaker plays the rest
+    await asyncio.sleep(0.06)  # and the room falls quiet
+    audio.on_mic(voice)
+    await _until(lambda: len(session.sent) == 2)
+    assert session.sent[1] == voice
+    live.stop()
+    await asyncio.wait_for(task, 2)
+
+
+async def test_echo_guard_off_lets_the_user_talk_over_the_reply():
+    session = FakeSession([_event("audio", audio=b"\x05\x06" * 100)])
+    audio = FakeAudio()
+    live = speech.LiveConversation(FakeClient(session), CONFIG, audio)
+    live.echo_guard = False
+    task = asyncio.create_task(live.run())
+    await _until(lambda: len(live.playback) > 0)
+    voice = b"\x7f\x7f" * (CHUNK // 2)
+    audio.on_mic(voice)
+    await _until(lambda: session.sent)
+    assert session.sent[0] == voice
+    live.stop()
+    await asyncio.wait_for(task, 2)

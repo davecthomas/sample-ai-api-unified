@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import threading
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable, ContextManager, Protocol
@@ -27,6 +28,10 @@ from rich.markup import escape
 CHUNK_SECONDS: float = 0.032
 # How long Stop waits for the session's last events (the final usage report).
 CLOSE_WAIT_SECONDS: float = 10.0
+# With the echo guard on, how long the mic stays off after the last reply
+# audio is handed to the speaker: the device's output latency plus the room's
+# echo.
+ECHO_TAIL_SECONDS: float = 0.5
 
 DEFAULT_SYSTEM_PROMPT: str = (
     "You are a friendly voice assistant. Keep answers short and conversational."
@@ -69,9 +74,11 @@ class PlaybackBuffer:
     """Reply audio waiting to play. The speaker callback drains it from
     PortAudio's thread, so every access holds the lock."""
 
-    def __init__(self) -> None:
+    def __init__(self, tail_seconds: float = ECHO_TAIL_SECONDS) -> None:
         self._lock = threading.Lock()
         self._buffer = bytearray()
+        self._tail_seconds = tail_seconds
+        self._last_audio = float("-inf")  # monotonic time of the last real audio read
 
     def write(self, pcm: bytes) -> None:
         with self._lock:
@@ -87,7 +94,18 @@ class PlaybackBuffer:
         with self._lock:
             chunk = bytes(self._buffer[:byte_count])
             del self._buffer[:byte_count]
+            if chunk:
+                self._last_audio = time.monotonic()
         return chunk + b"\x00" * (byte_count - len(chunk))
+
+    @property
+    def is_playing(self) -> bool:
+        """True while reply audio is queued or its sound may still be in the
+        room: until ``tail_seconds`` after the speaker took the last of it."""
+        with self._lock:
+            if self._buffer:
+                return True
+            return time.monotonic() - self._last_audio < self._tail_seconds
 
     def __len__(self) -> int:
         with self._lock:
@@ -270,10 +288,20 @@ class LiveConversation:
         # audio, so the final transcript of a reply arrives only while audio
         # keeps flowing.
         self.muted = False
+        # The echo guard also sends silence while the reply plays. Through
+        # speakers the mic hears the model, which takes its own voice for the
+        # user talking over it, stops, and answers itself. The cost: the user
+        # cannot interrupt by voice. With headphones it can be off.
+        self.echo_guard = True
         self._stop = asyncio.Event()
 
     def stop(self) -> None:
         self._stop.set()
+
+    @property
+    def mic_off(self) -> bool:
+        """True when the mic sends silence: muted, or guarding against echo."""
+        return self.muted or (self.echo_guard and self.playback.is_playing)
 
     @property
     def stopping(self) -> bool:
@@ -294,7 +322,7 @@ class LiveConversation:
         async def pump_mic() -> None:
             while True:
                 pcm = await mic_queue.get()
-                await self.session.send_audio(silence[: len(pcm)] if self.muted else pcm)
+                await self.session.send_audio(silence[: len(pcm)] if self.mic_off else pcm)
 
         async def read_events() -> None:
             async for event in self.session.events():
