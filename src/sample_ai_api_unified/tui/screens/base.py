@@ -4,6 +4,10 @@ Layout, top to bottom: title, subtitle, the screen's controls (inputs and
 action buttons), a response region that fills the remaining height and scrolls,
 and a collapsible observability pane. A subclass fills in ``compose_body`` with
 its controls only; the base owns the response region and the observability pane.
+
+Every worker a screen starts runs with the customer and project picked in the
+sidebar as caller tags (``call_tags.bind``), so each library call is tagged
+without the screens doing anything.
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ from textual.css.query import NoMatches
 from textual.widgets import Collapsible, Label, Static
 from textual.worker import WorkerFailed
 
+from ... import call_tags
 from ..widgets import ObservabilityLog
 
 
@@ -91,6 +96,10 @@ class CapabilityScreen(Vertical):
 
     # ── shared helpers ───────────────────────────────────────────────
 
+    def run_worker(self, work: Any, *args: Any, **kwargs: Any) -> Any:  # type: ignore[override]
+        """Textual's ``run_worker``, tagged with the customer and project picked now."""
+        return super().run_worker(call_tags.bind(work), *args, **kwargs)
+
     def set_result(self, widget_id: str, text: str) -> None:
         # Guard against a worker completing after the user navigated away and
         # this screen (and its widgets) were removed.
@@ -121,12 +130,14 @@ class CapabilityScreen(Vertical):
         responsive and delivers success/error back on the app thread.
         """
         self.set_result(result_id, f"[dim]{description}…[/dim]")
+        # Read the tags now, when the user started the action.
+        tagged_call = call_tags.bind(call)
 
         async def runner() -> None:
             # exit_on_error=False: a failed provider call is reported in the UI,
             # not fatal to the app (Textual's default would tear the app down).
             worker_obj = self.app.run_worker(
-                call, thread=True, exclusive=False, exit_on_error=False
+                tagged_call, thread=True, exclusive=False, exit_on_error=False
             )
             try:
                 value = await worker_obj.wait()
@@ -253,12 +264,9 @@ class CapabilityScreen(Vertical):
         from ... import promptgen
 
         def call() -> str:
-            from ai_api_unified.middleware import (
-                reset_observability_context,
-                set_observability_context,
-            )
+            from ai_api_unified.middleware import reset_observability_context
 
-            token = set_observability_context(
+            token = call_tags.set_context(
                 caller_id="sample-app", session_id="tui", workflow_id="prompt-generation"
             )
             try:

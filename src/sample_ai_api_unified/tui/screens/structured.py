@@ -109,9 +109,10 @@ class StructuredScreen(CapabilityScreen):
         emits and are visible in the observability pane. Returns the token the
         caller must reset so the context does not leak onto the next call.
         """
-        from ai_api_unified.middleware import set_observability_context
+        from ... import call_tags
 
-        return set_observability_context(
+        # set_context keeps the customer and project tags already in context.
+        return call_tags.set_context(
             caller_id="sample-app",
             session_id="tui",
             workflow_id="structured-output",

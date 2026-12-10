@@ -19,7 +19,7 @@ from typing import Any, Callable
 
 from rich.markup import escape
 
-from . import catalog, state
+from . import call_tags, catalog, state
 from .classification_cases import KIND_LABELS, Case, Item
 
 CAPABILITY = "classification"
@@ -242,15 +242,13 @@ def call_cost(client: Any, result: Any) -> Decimal | None:
 
 def _tagged(case: Case, engine: str, call: Callable[[], Any]) -> Callable[[], Any]:
     """``call`` under this screen's observability context, in a copied context,
-    so a worker thread never carries the tags onto another call."""
+    so a worker thread never carries the tags onto another call. The context
+    keeps the customer and project tags already set (``call_tags``)."""
 
     def run() -> Any:
-        from ai_api_unified.middleware import (
-            reset_observability_context,
-            set_observability_context,
-        )
+        from ai_api_unified.middleware import reset_observability_context
 
-        token = set_observability_context(
+        token = call_tags.set_context(
             caller_id="sample-app",
             session_id="tui",
             workflow_id="classification",
@@ -279,7 +277,9 @@ def describe_all(case: Case, items: list[Item]) -> dict[int, Description | BaseE
             found[index] = error
 
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
-        list(pool.map(one, jobs))
+        # propagate: pool threads start with an empty context, which would
+        # drop the customer and project tags.
+        list(pool.map(call_tags.propagate(one), jobs))
     return found
 
 
@@ -310,7 +310,7 @@ def _classify_items(
         outcome.usd = call_cost(client, outcome.result)
 
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
-        list(pool.map(one, range(len(items))))
+        list(pool.map(call_tags.propagate(one), range(len(items))))
     return outcomes
 
 
@@ -380,7 +380,7 @@ def compare_case(
         )
 
     with ThreadPoolExecutor(max_workers=len(to_run) or 1) as pool:
-        list(pool.map(one, to_run))
+        list(pool.map(call_tags.propagate(one), to_run))
     return runs
 
 

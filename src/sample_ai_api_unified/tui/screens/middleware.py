@@ -1,20 +1,23 @@
 """Middleware screen: a form-based profile editor plus PII and observability demos.
 
 The form maps to middleware_profile dataclasses and writes the YAML the library
-expects (AI_MIDDLEWARE_CONFIG_PATH); the user never edits YAML directly.
+expects (AI_MIDDLEWARE_CONFIG_PATH); the user never edits YAML directly. It also
+holds the caller-tag lists: the customer IDs and project names the sidebar
+offers to tag calls with (call_tags).
 """
 
 from __future__ import annotations
 
 from dataclasses import replace
 
+from rich.markup import escape
 from textual import on
 from textual.app import ComposeResult
 from textual.containers import Horizontal
-from textual.widgets import Button, Label, Select, Switch
+from textual.widgets import Button, Input, Label, Select, Switch
 
+from ... import call_tags, obs, samples, state
 from ... import middleware_profile as mp
-from ... import obs, samples, state
 from .base import CapabilityScreen
 
 CAPABILITY = "completions"
@@ -51,6 +54,20 @@ class MiddlewareScreen(CapabilityScreen):
             yield Label("log level")
             yield _select(mp.LOG_LEVELS, profile.observability.log_level, "obs-log-level")
 
+        yield Label(
+            "Caller tags: the values the sidebar's Acting as pickers offer",
+            classes="field-label",
+        )
+        for spec in call_tags.SPECS:
+            with Horizontal(classes="form-row"):
+                yield Label(spec.plural, classes="tag-label")
+                yield Input(
+                    value=", ".join(call_tags.values(spec)),
+                    placeholder=f"{spec.plural}, comma-separated; Enter saves",
+                    id=f"tag-values-{spec.tag}",
+                    classes="tag-values",
+                )
+
         yield Label("PII redaction", classes="field-label")
         with Horizontal(classes="form-row"):
             yield Label("enabled")
@@ -66,6 +83,7 @@ class MiddlewareScreen(CapabilityScreen):
         with Horizontal(classes="actions"):
             yield Button("PII demo", variant="primary", id="pii-demo")
             yield Button("Observability demo", id="obs-demo")
+            yield Button("Save caller tags", id="save-tags")
 
     def on_mount(self) -> None:
         # The Switch/Select widgets emit Changed events while mounting; enable
@@ -115,6 +133,39 @@ class MiddlewareScreen(CapabilityScreen):
             f"Applied. Observability {obs_state}, PII redaction {pii_state}.",
         )
 
+    @on(Input.Submitted, ".tag-values")
+    @on(Button.Pressed, "#save-tags")
+    def _on_save_tags(self) -> None:
+        """Check every value with the library's tag rules, then save both lists."""
+        lists: dict[call_tags.TagSpec, tuple[str, ...]] = {}
+        problems: list[str] = []
+        for spec in call_tags.SPECS:
+            raw = self.query_one(f"#tag-values-{spec.tag}", Input).value
+            lists[spec] = call_tags.parse_values(raw)
+            for value in lists[spec]:
+                reason = call_tags.check_value(spec, value)
+                if reason:
+                    problems.append(f"{spec.label} {value!r}: {reason}")
+        if problems:
+            self.set_result(
+                "result",
+                "[yellow]Not saved. The library refuses these tag values:\n"
+                + escape("\n".join(problems))
+                + "[/yellow]",
+            )
+            return
+        for spec, values in lists.items():
+            call_tags.save_values(spec, values)
+            self.query_one(f"#tag-values-{spec.tag}", Input).value = ", ".join(values)
+        self.app.refresh_tag_pickers()  # type: ignore[attr-defined]
+        counts = " and ".join(f"{len(lists[spec])} {spec.plural}" for spec in call_tags.SPECS)
+        self.set_result(
+            "result",
+            f"Saved {counts}. Pick a customer and a project under Acting as in the "
+            "sidebar; every call after that carries them, and the Observability "
+            "screen filters by them.",
+        )
+
     @on(Button.Pressed, "#pii-demo")
     def _on_pii_demo(self) -> None:
         # Ensure PII is enabled so the config the redactor reads is active.
@@ -153,9 +204,9 @@ class MiddlewareScreen(CapabilityScreen):
 
         def call() -> str:
             from ai_api_unified import AIFactory
-            from ai_api_unified.middleware import set_observability_context
+            from ... import call_tags
 
-            set_observability_context(
+            call_tags.set_context(
                 caller_id="sample-app", session_id="tui", workflow_id="observability-demo"
             )
             obs.clear()

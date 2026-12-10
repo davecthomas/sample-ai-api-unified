@@ -2,6 +2,9 @@
 
 Every capability has a full Textual screen. Non-UI logic (catalog, state,
 envfile, onboarding, obs, samples, promptgen) lives in standalone modules.
+
+Under the navigation, the sidebar's "Acting as" pickers choose the customer and
+project every library call is tagged with (``call_tags``).
 """
 
 from __future__ import annotations
@@ -9,9 +12,9 @@ from __future__ import annotations
 from textual import on
 from textual.app import App, ComposeResult
 from textual.containers import Container, Horizontal, Vertical
-from textual.widgets import Footer, Label, ListItem, ListView
+from textual.widgets import Footer, Label, ListItem, ListView, Select
 
-from .. import clipboard, envfile, obs, state
+from .. import call_tags, clipboard, envfile, obs, state
 from .screens.base import CapabilityScreen
 from .screens.classification import ClassificationScreen
 from .screens.completions import CompletionsScreen
@@ -19,6 +22,7 @@ from .screens.conversation import ConversationScreen
 from .screens.embeddings import EmbeddingsScreen
 from .screens.images import ImagesScreen
 from .screens.middleware import MiddlewareScreen
+from .screens.observability import ObservabilityScreen
 from .screens.providers import ProvidersScreen
 from .screens.speech_to_speech import SpeechToSpeechScreen
 from .screens.structured import StructuredScreen
@@ -37,8 +41,12 @@ NAV: tuple[tuple[str, str], ...] = (
     ("Voice (TTS / STT)", "voice"),
     ("Speech-to-speech", "speech_to_speech"),
     ("Middleware", "middleware"),
+    ("Observability", "observability"),
     ("Providers & models", "providers"),
 )
+
+# The sidebar picker's value for "no tag"; a tag value is never blank.
+NO_PICK = ""
 
 SCREENS: dict[str, type[CapabilityScreen]] = {
     "completions": CompletionsScreen,
@@ -51,6 +59,7 @@ SCREENS: dict[str, type[CapabilityScreen]] = {
     "voice": VoiceScreen,
     "speech_to_speech": SpeechToSpeechScreen,
     "middleware": MiddlewareScreen,
+    "observability": ObservabilityScreen,
     "providers": ProvidersScreen,
 }
 
@@ -73,6 +82,16 @@ class SampleApp(App):
                 yield Label("ai-api-unified", id="sidebar-title")
                 items = [ListItem(Label(label)) for label, _key in NAV]
                 yield ListView(*items, id="nav")
+                yield Label("Acting as", id="acting-as")
+                for spec in call_tags.SPECS:
+                    yield Label(spec.label, classes="pick-label")
+                    yield Select(
+                        [(f"no {spec.label}", NO_PICK)],
+                        value=NO_PICK,
+                        allow_blank=False,
+                        id=f"pick-{spec.tag}",
+                        classes="tag-pick",
+                    )
             yield Container(id="content")
         yield Footer()
 
@@ -81,7 +100,38 @@ class SampleApp(App):
         envfile.reload_env()
         obs.install()
         self._log_path = obs.enable_file_logging()
+        # The pickers read .env, which is loaded only now.
+        self.refresh_tag_pickers()
         self.show_screen("completions")
+
+    # ── caller tags ──────────────────────────────────────────────────
+
+    def refresh_tag_pickers(self) -> None:
+        """Reload the sidebar pickers from the configured lists and picks."""
+        for spec in call_tags.SPECS:
+            select = self.query_one(f"#pick-{spec.tag}", Select)
+            options = [(f"no {spec.label}", NO_PICK)]
+            options += [(value, value) for value in call_tags.values(spec)]
+            select.set_options(options)
+            select.value = call_tags.current(spec) or NO_PICK
+
+    @on(Select.Changed, ".tag-pick")
+    def _tag_picked(self, event: Select.Changed) -> None:
+        # Rebuilding the options posts a Changed for the interim value too;
+        # by the time it arrives the picker holds the final one, so skip it.
+        if event.value != event.select.value:
+            return
+        spec = next(s for s in call_tags.SPECS if event.select.id == f"pick-{s.tag}")
+        value = str(event.value) if event.value not in (NO_PICK, Select.BLANK) else None
+        if value == call_tags.current(spec):
+            return
+        call_tags.select(spec, value)
+        tags = call_tags.current_tags()
+        if tags:
+            shown = ", ".join(f"{name}={value}" for name, value in tags.items())
+            self.notify(f"New calls are tagged {shown}.")
+        else:
+            self.notify("New calls carry no customer or project tag.")
 
     # ── navigation ───────────────────────────────────────────────────
 

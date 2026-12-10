@@ -10,10 +10,10 @@ OpenAI, Anthropic Claude, Google Gemini, and AWS Bedrock for LLM completions,
 multi-turn conversations with tool calling, structured output, classification
 with probabilities, automatic model fallback, embeddings, image generation,
 video generation, text-to-speech, and live spoken conversations with Amazon
-Nova Sonic or OpenAI Realtime. It targets ai-api-unified 4.10, and can also send its completions
+Nova Sonic or OpenAI Realtime. It targets ai-api-unified 4.11, and can also send its completions
 through the
 [ai-api-unified-http](https://github.com/davecthomas/ai-api-unified-http)
-gateway (1.41) instead of calling providers directly.
+gateway (1.45) instead of calling providers directly.
 
 Out of the box, completions run on Anthropic Claude (`claude-opus-5`) with
 Google Gemini (`gemini-3.8-flash`) as the fallback. Embeddings, images, video,
@@ -25,7 +25,10 @@ Providers screen.
 The TUI has sidebar navigation, a collapsible observability pane, and modal
 dialogs, with a screen for each capability: completions, structured responses,
 classification, embeddings, image generation, video generation, voice, speech-to-speech,
-middleware, and providers/config. On every screen the controls sit at the top, the primary
+middleware, observability, and providers/config. Under the navigation, two
+**Acting as** pickers choose a customer and a project; every call after that is
+tagged with them, and the Observability screen filters the log and the spend
+by either one. On every screen the controls sit at the top, the primary
 action button sits directly below the input it acts on, and the response shows
 in its own scrollable region so long completions are never clipped. Each screen
 is a single scrolling column, so the observability pane below the response is
@@ -46,7 +49,8 @@ expanding it scrolls it into view.
 | Video generation | Blocking `generate_video`, explicit submit/poll/download job control, frame extraction |
 | Voice | TTS through your speakers with per-provider voice pickers, speech-to-text roundtrip |
 | Speech-to-speech | `AIFactory.get_ai_speech_to_speech_client()` for Nova Sonic or OpenAI Realtime, `open_session(AISpeechSessionConfig)` with a system prompt, voice, turn-detection sensitivity, and an `AITool`; `send_audio` from the microphone, `events()` for reply audio, both sides' transcripts, interruptions, tool calls, and usage; `send_tool_result`; the session's `usage`, cost, `duration_seconds`, and `end_reason` |
-| Middleware | Form-based profile editor that generates the YAML config, live observability event pane, per-call cost events (`emit_cost` → `ai_api_call_cost` on the cost topic), PII redaction demos with fabricated PII |
+| Middleware | Form-based profile editor that generates the YAML config, live observability event pane, per-call cost events (`emit_cost` → `ai_api_call_cost` on the cost topic), PII redaction demos with fabricated PII, the caller-tag lists checked with `validate_observability_tags` |
+| Observability | Caller tags (library 4.11): every call runs inside `observability_tags({"customer_id": ..., "project_name": ...})`, so each event carries `tag_customer_id` and `tag_project_name`; the screen filters the events by either tag and totals spend from the `ai_api_call_cost` events |
 | Providers & models | Engine/model switching at runtime, in-app API-key onboarding saved to `.env`, completions `retry_policy` selector (`COMPLETIONS_RETRY_POLICY`), model fallback chain to Gemini (`COMPLETIONS_FALLBACKS`, `COMPLETIONS_FALLBACK_ON`), completions through the ai-api-unified-http gateway (`openai-compatible`) |
 | Model fallback | `AiFallbackCompletions` built by the factory from `COMPLETIONS_FALLBACKS`; a live failover demo on the conversation screen; `turn.provider_engine` / `turn.model_name` and `last_route` show which model answered |
 
@@ -304,7 +308,7 @@ and shows each answer with its probability, latency, and cost:
 - **Probabilities.** The Decisions engines and Jev report a probability for
   each answer. Engines that classify through a chat model's structured
   output (Claude, Gemini, OpenAI) give a hard answer, marked as such.
-- **Pictures.** No classifier in library 4.10 reads images, so the completions
+- **Pictures.** No classifier in library 4.11 reads images, so the completions
   engine describes each picture first (it must accept images: Claude, Gemini,
   and OpenAI do) and the classifier answers from that description, which the
   result shows. Each description is asked for observations only, such as bar
@@ -379,7 +383,8 @@ voice still call providers directly.
    `bedrock`. Each is a bare engine id that the gateway answers with that
    engine's default model.
 
-Limits of this route, with gateway 1.41 and library 4.4:
+With gateway 1.45.1 and library 4.11.0, a prompt, a structured answer, and the
+conversation screen's tool loop all run through this route. Its limits:
 
 - **Model ids are bare engine names.** The library checks the configured model
   against the server's `/models` list when it builds a client. The gateway lists
@@ -390,6 +395,10 @@ Limits of this route, with gateway 1.41 and library 4.4:
   `ai_api_unified.usd_cost` on the response), but the library's
   `openai-compatible` engine does not read them, and it cannot price a bare
   engine id.
+- **Caller tags stay in the app's own log.** The app's events for a gateway
+  call carry the customer and project, but the gateway's events do not: the
+  library's `openai-compatible` engine sends no OpenAI `metadata`, which is
+  what gateway 1.45 reads as a call's tags.
 - Plain `http://` is accepted only for `localhost`; a remote gateway needs
   `https://`.
 
@@ -401,8 +410,50 @@ library expects to `config/middleware.yaml`, and points
 
 - **Observability**: metadata-only input/output/error events per call, shown
   live in the console pane and after each call.
+- **Caller tags**: the customer IDs and project names the sidebar's Acting as
+  pickers offer, comma-separated. Enter or **Save caller tags** saves them to
+  `.env` (`SAMPLE_CUSTOMER_IDS`, `SAMPLE_PROJECTS`) after checking each value
+  with the library's `validate_observability_tags`. They start as two mock
+  customers, `cus_acme` and `cus_globex`, and two projects, `support-bot` and
+  `doc-search`.
 - **PII redaction**: before/after tables over fabricated PII samples, plus a
   live echo test proving the provider only ever receives redacted text.
+
+## Observability by customer and project
+
+Library 4.11 adds caller tags: `observability_tags({...})` puts your own
+fields on every event a call logs, cost events included. The app uses two,
+`customer_id` and `project_name`, so you can filter on each one separately.
+The second is not `project` because the ai-api-unified-http gateway sets
+`project` itself and refuses it from a client.
+
+1. Pick a customer and a project under **Acting as** in the sidebar. The picks
+   persist in `.env` (`SAMPLE_CUSTOMER_ID`, `SAMPLE_PROJECT`); pick "no
+   customer" or "no project" to send calls without that tag.
+2. Send anything on any screen, with any provider: a prompt, a conversation
+   turn, a classification, an embedding, a picture, a voice clip. The call
+   runs inside `observability_tags`, so its input, output, error, and cost
+   events carry `tag_customer_id` and `tag_project_name`. The app reads the tags
+   when you start the action, so changing a pick mid-call does not relabel it.
+3. Open **Observability**. Filter by customer, by project, or both, over this
+   session, today, the last 7 days, or every saved day, and show all events,
+   calls, cost, or errors. Two tables total the calls, errors, tokens, and
+   dollars by customer and by project for whatever the filters leave, so
+   picking a project shows which customers spent on it, and picking a customer
+   shows how their spend splits across projects.
+
+Spend comes from the per-call `ai_api_call_cost` events, so it needs the
+observability middleware and **emit cost** on (Middleware screen); the screen
+says so when either is off. Each call's `ai_api_request_cost` event repeats
+those dollars, so the totals leave it out.
+
+The app also saves the same events one per line to
+`logs/events-<date>.jsonl`, so anything that reads JSON can filter them. The screen prints the `jq` command
+for its current filters, for example:
+
+```bash
+jq -c 'select(.tag_customer_id == "cus_acme" and .tag_project_name == "support-bot")' logs/events-2026-12-10.jsonl
+```
 
 ## Troubleshooting
 
@@ -471,6 +522,10 @@ The app writes a datestamped observability log to `./logs/observability-<date>.l
 the library's own INFO/ERROR output, so a failed call — a video download, a
 provider init error — can be inspected after the fact. The path is also recorded
 as the first line in the observability pane.
+
+Beside it, `./logs/events-<date>.jsonl` holds the same events as JSON, one per
+line, with every field the library logged. The Observability screen reads
+these files for periods before the current session.
 
 ## Development
 
