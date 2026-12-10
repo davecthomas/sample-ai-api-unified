@@ -50,6 +50,7 @@ async def test_keybindings_navigate(offline_env):
         ("speech_to_speech", "SpeechToSpeechScreen"),
         ("classification", "ClassificationScreen"),
         ("middleware", "MiddlewareScreen"),
+        ("observability", "ObservabilityScreen"),
         ("providers", "ProvidersScreen"),
     ],
 )
@@ -1566,3 +1567,134 @@ async def test_classification_screen_describes_pictures_first(offline_env, monke
     assert describer.calls == 4
     assert {call[1] for call in client.calls} == {describer.text}
     assert "seen: Three lamps; the top one is lit red." in text
+
+
+# ── caller tags and the Observability screen ─────────────────────────
+
+
+def _tags_supported() -> bool:
+    from sample_ai_api_unified import call_tags
+
+    return call_tags.supported()
+
+
+needs_tags = pytest.mark.skipif(not _tags_supported(), reason="needs ai-api-unified 4.11")
+
+
+def _options(select) -> list:
+    return [value for _label, value in select._options]
+
+
+async def test_sidebar_pickers_offer_the_lists_and_save_the_pick(offline_env):
+    from textual.widgets import Select
+
+    async with SampleApp().run_test(size=(120, 44)) as pilot:
+        await pilot.pause()
+        customer = pilot.app.query_one("#pick-customer_id", Select)
+        project = pilot.app.query_one("#pick-project_name", Select)
+        assert _options(customer) == ["", "cus_acme", "cus_globex"]
+        assert _options(project) == ["", "support-bot", "doc-search"]
+
+        customer.value = "cus_acme"
+        await pilot.pause()
+        assert os.environ["SAMPLE_CUSTOMER_ID"] == "cus_acme"
+        notices = len(pilot.app._notifications)
+
+        # Rebuilding the pickers keeps the pick and posts no notice.
+        pilot.app.refresh_tag_pickers()
+        await pilot.pause()
+        await pilot.pause()
+        assert os.environ["SAMPLE_CUSTOMER_ID"] == "cus_acme"
+        assert customer.value == "cus_acme"
+        assert len(pilot.app._notifications) == notices
+
+
+@needs_tags
+async def test_screen_calls_run_with_the_picked_tags(offline_env):
+    from ai_api_unified.middleware import get_observability_context
+
+    from sample_ai_api_unified import call_tags
+    from sample_ai_api_unified.tui.screens.completions import CompletionsScreen
+
+    call_tags.select(call_tags.CUSTOMER, "cus_globex")
+    call_tags.select(call_tags.PROJECT, "doc-search")
+    async with SampleApp().run_test(size=(120, 44)) as pilot:
+        await pilot.pause()
+        screen = pilot.app.query_one(CompletionsScreen)
+        seen: dict = {}
+        screen.run_blocking(lambda: dict(get_observability_context().tags), on_success=seen.update)
+        await pilot.app.workers.wait_for_complete()
+        await pilot.pause()
+        assert seen == {"customer_id": "cus_globex", "project_name": "doc-search"}
+
+
+@needs_tags
+async def test_middleware_saves_the_caller_tag_lists(offline_env, monkeypatch, tmp_path):
+    from textual.widgets import Select
+
+    from sample_ai_api_unified import paths
+
+    monkeypatch.setattr(paths, "MIDDLEWARE_YAML_PATH", tmp_path / "middleware.yaml")
+    async with SampleApp().run_test(size=(120, 50)) as pilot:
+        pilot.app.show_screen("middleware")
+        await pilot.pause()
+        screen = pilot.app.query_one(SCREENS["middleware"])
+        screen.query_one("#tag-values-customer_id", Input).value = "cus_acme, cus_initech"
+        screen.query_one("#tag-values-project_name", Input).value = "x" * 200
+        screen._on_save_tags()
+        await pilot.pause()
+        assert "Not saved" in screen._last_result
+        assert os.environ["SAMPLE_CUSTOMER_IDS"] == "cus_acme,cus_globex"
+
+        screen.query_one("#tag-values-project_name", Input).value = "billing"
+        screen._on_save_tags()
+        await pilot.pause()
+        assert os.environ["SAMPLE_CUSTOMER_IDS"] == "cus_acme,cus_initech"
+        assert os.environ["SAMPLE_PROJECTS"] == "billing"
+        picker = pilot.app.query_one("#pick-customer_id", Select)
+        assert _options(picker) == ["", "cus_acme", "cus_initech"]
+
+
+async def test_observability_screen_filters_by_each_tag(offline_env, monkeypatch, tmp_path):
+    import logging
+
+    from textual.widgets import Select
+
+    from sample_ai_api_unified import obs, paths
+
+    monkeypatch.setattr(paths, "LOGS_DIR", tmp_path)
+    monkeypatch.setattr(paths, "MIDDLEWARE_YAML_PATH", tmp_path / "middleware.yaml")
+    async with SampleApp().run_test(size=(120, 50)) as pilot:
+        obs.clear()
+        logger = logging.getLogger(obs.OBSERVABILITY_LOGGERS[2])
+        for customer, project, usd in (
+            ("cus_acme", "support-bot", "0.0011"),
+            ("cus_globex", "doc-search", "0.0022"),
+            ("cus_globex", "support-bot", "0.0033"),
+        ):
+            logger.info(
+                "%s %s",
+                "ai_api_call_cost",
+                {
+                    "usd_cost": usd,
+                    "model": "claude-haiku-5-5",
+                    "tag_customer_id": customer,
+                    "tag_project_name": project,
+                },
+            )
+        pilot.app.show_screen("observability")
+        await pilot.pause()
+        await pilot.pause()
+        screen = pilot.app.query_one(SCREENS["observability"])
+        assert "$0.006600" in screen._last_result
+
+        screen.query_one("#filter-project_name", Select).value = "support-bot"
+        await pilot.pause()
+        assert "$0.004400" in screen._last_result
+        assert "$0.002200" not in screen._last_result
+
+        screen.query_one("#filter-customer_id", Select).value = "cus_globex"
+        await pilot.pause()
+        assert "customer cus_globex · project support-bot" in screen._last_result
+        assert "$0.003300" in screen._last_result
+        assert "$0.001100" not in screen._last_result

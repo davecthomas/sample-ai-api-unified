@@ -328,6 +328,9 @@ class ConversationScreen(CapabilityScreen):
                             "type": "object",
                             "properties": {"ticket_id": {"type": "string"}},
                             "required": ["ticket_id"],
+                            # Strict tools must close the object: Anthropic and
+                            # OpenAI's strict mode both refuse it otherwise.
+                            "additionalProperties": False,
                         },
                         strict=True,
                     )

@@ -31,6 +31,22 @@ Screen {
     padding: 0 1;
 }
 
+/* The customer and project pickers under the navigation. */
+#acting-as {
+    text-style: bold;
+    color: $accent;
+    padding: 1 1 0 1;
+}
+
+.pick-label {
+    color: $text-muted;
+    padding: 0 1;
+}
+
+.tag-pick {
+    width: 100%;
+}
+
 #content {
     width: 1fr;
     padding: 1 2;
@@ -111,6 +127,20 @@ DataTable {
 .form-row > Select {
     width: 22;
     margin: 0 2 0 0;
+}
+
+/* Caller-tag lists on the Middleware screen: aligned labels, wide inputs. */
+.form-row > .tag-label {
+    width: 15;
+}
+
+.form-row > .tag-values {
+    width: 1fr;
+}
+
+/* The Observability screen's response is the event log, so give it more room. */
+ObservabilityScreen #result-scroll {
+    max-height: 32;
 }
 
 /* The classification case picker names the case, so it needs the room. */

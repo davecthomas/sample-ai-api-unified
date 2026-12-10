@@ -10,7 +10,7 @@ Textual terminal UI (TUI) that calls real providers (OpenAI, Anthropic Claude,
 Google Gemini, AWS Bedrock, Azure, ElevenLabs) through the library's single API.
 Each screen covers one capability: completions, conversations with tool calling,
 structured output, classification, embeddings, image generation, video generation, voice,
-speech-to-speech, middleware, and providers. The providers screen also sets up model fallback.
+speech-to-speech, middleware, observability, and providers. The providers screen also sets up model fallback.
 
 It is a demo and a manual test bed for the library, not a library itself.
 
@@ -30,6 +30,15 @@ It is a demo and a manual test bed for the library, not a library itself.
   Classification screen's bundled cases, and the runner that classifies them,
   describes their pictures, prices each call, and renders the results; tests
   drive it with fakes (`tests/classify_fakes.py`)
+- `src/sample_ai_api_unified/call_tags.py` — the caller tags (customer ID and
+  project, library 4.11) every call carries; `CapabilityScreen.run_worker` and
+  `run_blocking` wrap each worker with `call_tags.bind`. Code that sets its own
+  observability context uses `call_tags.set_context`, which keeps the tags, and
+  a thread pool wraps its function in `call_tags.propagate`, since pool threads
+  start with an empty context
+- `src/sample_ai_api_unified/obs.py`, `obs_view.py` — event capture (text lines,
+  event records, and the `logs/events-<date>.jsonl` file), and the filtering
+  and spend totals the Observability screen renders
 - `src/sample_ai_api_unified/web.py` — `make serve`, the TUI in a browser tab
 - `env_template` — every setting the app reads, with comments
 

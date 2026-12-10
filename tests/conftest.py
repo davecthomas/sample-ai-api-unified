@@ -7,6 +7,19 @@ pytest.importorskip("ai_api_unified")
 from sample_ai_api_unified.tui import app as tui_app  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def caller_tag_env(monkeypatch):
+    """Known caller-tag lists and no picks, restored after each test.
+
+    Picking a tag writes os.environ directly, so without this one test's pick
+    would tag the calls of every test after it.
+    """
+    monkeypatch.setenv("SAMPLE_CUSTOMER_IDS", "cus_acme,cus_globex")
+    monkeypatch.setenv("SAMPLE_PROJECTS", "support-bot,doc-search")
+    monkeypatch.setenv("SAMPLE_CUSTOMER_ID", "")
+    monkeypatch.setenv("SAMPLE_PROJECT", "")
+
+
 @pytest.fixture()
 def offline_env(monkeypatch, tmp_path):
     """Stop the app touching the real .env, and give a deterministic config."""

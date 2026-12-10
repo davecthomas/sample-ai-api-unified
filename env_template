@@ -72,3 +72,12 @@ TYPESAFE_API_KEY=
 
 # Middleware — managed by the app's middleware profile editor.
 # AI_MIDDLEWARE_CONFIG_PATH=config/middleware.yaml
+
+# Caller tags (library 4.11): the customer IDs and project names the sidebar's
+# Acting as pickers offer (edit them on the Middleware screen), and the current
+# picks. Every call is tagged with the picks; blank means no tag. Unset lists
+# start with two mock customers and two projects.
+# SAMPLE_CUSTOMER_IDS=cus_acme,cus_globex
+# SAMPLE_PROJECTS=support-bot,doc-search
+# SAMPLE_CUSTOMER_ID=
+# SAMPLE_PROJECT=
