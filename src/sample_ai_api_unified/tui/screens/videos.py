@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
+from rich.markup import escape
 from textual import on
 from textual.app import ComposeResult
 from textual.containers import Horizontal
-from textual.widgets import Button, Input, Static
-
-import os
+from textual.widgets import Button, Input
 
 from ... import catalog, paths, samples, state
 from ..fileutil import open_file
@@ -26,22 +26,14 @@ COST_WARNING = (
 class VideosScreen(CapabilityScreen):
     title_text = "Video generation"
     subtitle_text = "Blocking generate_video; the artifact is saved and opened."
+    capability = CAPABILITY
 
     def compose_body(self) -> ComposeResult:
-        yield Static("", classes="field-label", id="engine-line")
         yield Input(placeholder="Video prompt…", id="prompt")
         with Horizontal(classes="actions"):
             yield Button("Generate video", variant="primary", id="generate")
             yield Button("Sample prompt", id="sample")
             yield Button("Generate prompt", id="gen-prompt")
-
-    def on_mount(self) -> None:
-        engine = state.current_engine(CAPABILITY) or "unset"
-        # Show the model the next call will actually use (a stale/absent model
-        # resolves to the GA default) without writing to .env on a mere mount.
-        resolved, _ = state.resolve_model(CAPABILITY)
-        model = resolved or "provider default"
-        self.query_one("#engine-line", Static).update(f"engine: {engine}   model: {model}")
 
     def _needs_temp_api_key(self, engine: str) -> bool:
         # Google video downloads its result through the google-genai Files API,
@@ -55,12 +47,9 @@ class VideosScreen(CapabilityScreen):
             and catalog.google_uses_service_account()
         )
 
-    def _generate(self, prompt: str) -> None:
-        if not prompt.strip():
-            self.set_result("result", "[yellow]Enter a prompt first.[/yellow]")
-            return
-        if not self.app.ensure_capability_ready(CAPABILITY):  # type: ignore[attr-defined]
-            self.set_result("result", "[yellow]Engine not configured.[/yellow]")
+    def _generate(self, text: str) -> None:
+        prompt = self.require_text(text, "a prompt")
+        if prompt is None or not self.require_ready():
             return
         engine = state.current_engine(CAPABILITY)
         if self._needs_temp_api_key(engine) and not os.environ.get("GOOGLE_GEMINI_API_KEY"):
@@ -101,13 +90,16 @@ class VideosScreen(CapabilityScreen):
                     poll_interval_seconds=10,
                 )
                 result = client.generate_video(prompt, properties)
-            lines = [f"Prompt:\n{prompt}\n", f"Job {result.job.job_id} status: {result.job.status}"]
+            lines = [
+                f"Prompt:\n{escape(prompt)}\n",
+                f"Job {escape(str(result.job.job_id))} status: {escape(str(result.job.status))}",
+            ]
             for artifact in result.artifacts:
                 if artifact.file_path:
                     open_file(Path(artifact.file_path))
-                    lines.append(f"Artifact: {artifact.file_path}")
+                    lines.append(f"Artifact: {escape(str(artifact.file_path))}")
                 elif artifact.remote_uri:
-                    lines.append(f"Artifact (remote): {artifact.remote_uri}")
+                    lines.append(f"Artifact (remote): {escape(artifact.remote_uri)}")
             if temp_api_key:
                 lines.append(
                     "\n(ran under a temporary api_key auth override; "
@@ -115,11 +107,7 @@ class VideosScreen(CapabilityScreen):
                 )
             return "\n".join(lines)
 
-        self.run_blocking(
-            call,
-            on_success=lambda text: self.set_result("result", text),
-            description=f"Generating video via {engine} (blocking)",
-        )
+        self.run_blocking(call, description=f"Generating video via {engine} (blocking)")
 
     @on(Button.Pressed, "#generate")
     def _on_generate(self) -> None:
@@ -130,7 +118,7 @@ class VideosScreen(CapabilityScreen):
         def fill(text: str) -> None:
             self.query_one("#prompt", Input).value = text
             self.set_result(
-                "result", f"Generated prompt (press Generate video to run it):\n\n{text}"
+                "result", f"Generated prompt (press Generate video to run it):\n\n{escape(text)}"
             )
 
         self.generate_prompt("video", fill)

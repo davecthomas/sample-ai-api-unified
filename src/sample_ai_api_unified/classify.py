@@ -9,7 +9,6 @@ engine with credentials, then renders the outcome with ``render_run`` or
 from __future__ import annotations
 
 import contextvars
-import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -19,7 +18,7 @@ from typing import Any, Callable
 
 from rich.markup import escape
 
-from . import call_tags, catalog, errors, state
+from . import call_tags, catalog, errors, readiness, state
 from .classification_cases import KIND_LABELS, Case, Item
 
 CAPABILITY = "classification"
@@ -45,34 +44,6 @@ COMPARE_ENGINES: tuple[str, ...] = (
     "google-gemini",
     "openai",
 )
-
-# The engine picked when CLASSIFIER_ENGINE is unset: the first with credentials.
-DEFAULT_ENGINE_ORDER: tuple[str, ...] = COMPARE_ENGINES
-
-
-# ── engines ─────────────────────────────────────────────────────────
-
-
-def engine_unready(selector: str) -> str | None:
-    """Why ``selector`` cannot run here, or None when its credentials are set."""
-    if selector == "google-gemini-decisions":
-        # Vertex AI does not serve the Decisions API, so this engine reads the
-        # API key even when GOOGLE_AUTH_METHOD is service_account.
-        if not os.environ.get("GOOGLE_GEMINI_API_KEY", "").strip():
-            return "needs GOOGLE_GEMINI_API_KEY"
-        return None
-    provider = catalog.provider_for_engine(CAPABILITY, selector)
-    if provider is not None and not catalog.provider_configured(provider):
-        return f"no {provider.label} credentials"
-    return None
-
-
-def pick_default_engine() -> str | None:
-    """The first engine in DEFAULT_ENGINE_ORDER whose credentials are set."""
-    for selector in DEFAULT_ENGINE_ORDER:
-        if engine_unready(selector) is None:
-            return selector
-    return None
 
 
 def default_model(selector: str) -> str:
@@ -361,7 +332,7 @@ def compare_case(
     for selector in COMPARE_ENGINES:
         model = selected_model if selector == selected_engine else default_model(selector)
         run = CaseRun(case, selector, model)
-        reason = engine_unready(selector)
+        reason = readiness.engine_unready(CAPABILITY, selector)
         if reason:
             run.skipped = reason
         else:

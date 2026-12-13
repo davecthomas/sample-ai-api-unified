@@ -43,22 +43,6 @@ def test_current_engine_and_model_read_environment(monkeypatch):
     assert state.current_model("videos") == "sora-2-pro"
 
 
-def test_capability_ready_with_configured_provider(monkeypatch):
-    monkeypatch.setenv("COMPLETIONS_ENGINE", "openai")
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    assert state.capability_ready("completions") is True
-
-
-def test_capability_ready_false_without_engine(monkeypatch):
-    monkeypatch.delenv("COMPLETIONS_ENGINE", raising=False)
-    assert state.capability_ready("completions") is False
-
-
-def test_capability_ready_custom_engine_passes_through(monkeypatch):
-    monkeypatch.setenv("COMPLETIONS_ENGINE", "some-future-engine")
-    assert state.capability_ready("completions") is True
-
-
 def test_voice_model_hidden_for_non_google_engines(monkeypatch):
     monkeypatch.setenv("DEFAULT_GEMINI_TTS_MODEL", "gemini-2.5-pro-tts")
     monkeypatch.setenv("AI_VOICE_ENGINE", "openai")

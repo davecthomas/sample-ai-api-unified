@@ -163,17 +163,3 @@ def ensure_supported_model(capability_key: str) -> str:
     if needs_persist:
         set_model(capability_key, model)
     return model
-
-
-def capability_ready(capability_key: str) -> bool:
-    """True when an engine is selected and its provider has credentials.
-
-    Non-interactive: onboarding happens on the Providers screen.
-    """
-    selector = current_engine(capability_key)
-    if not selector:
-        return False
-    provider = catalog.provider_for_engine(capability_key, selector)
-    if provider is None:
-        return True  # custom selector; let the library validate it
-    return catalog.provider_configured(provider)

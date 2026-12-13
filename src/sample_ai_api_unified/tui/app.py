@@ -14,7 +14,7 @@ from textual.app import App, ComposeResult
 from textual.containers import Container, Horizontal, Vertical
 from textual.widgets import Footer, Label, ListItem, ListView, Select
 
-from .. import call_tags, clipboard, envfile, obs, state
+from .. import call_tags, clipboard, envfile, obs
 from .screens.base import CapabilityScreen
 from .screens.classification import ClassificationScreen
 from .screens.completions import CompletionsScreen
@@ -198,20 +198,6 @@ class SampleApp(App):
         return SCREENS[key]()
 
     # ── readiness ────────────────────────────────────────────────────
-
-    def ensure_capability_ready(self, capability_key: str) -> bool:
-        """True when the capability's engine is selected and its provider has
-        credentials. Onboarding itself happens on the Providers screen.
-
-        A ready capability whose saved model is retired is switched to the
-        engine's default first, with a notice, so the call can succeed."""
-        if not state.capability_ready(capability_key):
-            return False
-        healed = state.heal_retired_model(capability_key)
-        if healed is not None:
-            old, new = healed
-            self.notify(f"{old} is retired; switched to {new}.", severity="warning")
-        return True
 
 
 def main() -> None:

@@ -1,9 +1,14 @@
 """Base class for capability screens.
 
-Layout, top to bottom: title, subtitle, the screen's controls (inputs and
-action buttons), a response region that fills the remaining height and scrolls,
-and a collapsible observability pane. A subclass fills in ``compose_body`` with
-its controls only; the base owns the response region and the observability pane.
+Layout, top to bottom: title, subtitle, the engine bar (a screen that calls a
+capability), the screen's controls, a response region that fills the remaining
+height and scrolls, and a collapsible observability pane. A subclass sets
+``capability`` and fills in ``compose_body`` with its controls only.
+
+Before a call, a screen checks ``require_text`` for its input and
+``require_ready`` for the engine; each explains in the result pane what is
+missing. ``run_blocking``, ``run_awaitable``, and ``run_streaming`` run the
+call off the UI and report a failure through ``report_error``.
 
 Every worker a screen starts runs with the customer and project picked in the
 sidebar as caller tags (``call_tags.bind``), so each library call is tagged
@@ -23,8 +28,8 @@ from textual.css.query import NoMatches
 from textual.widgets import Collapsible, Label, Static
 from textual.worker import WorkerFailed
 
-from ... import call_tags, errors
-from ..widgets import ObservabilityLog
+from ... import call_tags, catalog, errors, readiness, state
+from ..widgets import EngineBar, ObservabilityLog
 
 #: What a runner does with its result when the caller names no handler.
 ShowResult = Callable[[Any], None]
@@ -37,6 +42,11 @@ class CapabilityScreen(Vertical):
     title_text: str = ""
     #: Optional one-line subtitle.
     subtitle_text: str = ""
+    #: The capability this screen calls (a ``catalog.CAPABILITIES`` key). A
+    #: screen that sets it gets an engine bar; one that leaves it empty does not.
+    capability: str = ""
+    #: Whether the engine bar offers the engine's models.
+    pick_model: bool = True
     #: Plain text of the most recent result, kept so the user can copy it
     #: (errors included) with the app's "y" binding.
     _last_result: str = ""
@@ -45,6 +55,8 @@ class CapabilityScreen(Vertical):
         yield Label(self.title_text, classes="screen-title")
         if self.subtitle_text:
             yield Label(self.subtitle_text, classes="screen-subtitle", id="subtitle")
+        if self.capability:
+            yield EngineBar(self.capability, models=self.pick_model)
         # Controls sit at natural height directly under the header.
         yield from self.compose_body()
         # The response fills the remaining height and scrolls on its own.
@@ -63,7 +75,63 @@ class CapabilityScreen(Vertical):
         """
         yield Static("")
 
-    # ── shared helpers ───────────────────────────────────────────────
+    # ── before a call ────────────────────────────────────────────────
+
+    def require_text(self, text: str, what: str) -> str | None:
+        """``text`` stripped, or None after asking the user to enter ``what``."""
+        text = text.strip()
+        if not text:
+            self.set_result("result", f"[yellow]Enter {escape(what)} first.[/yellow]")
+            return None
+        return text
+
+    def selected_engine(self, capability: str = "") -> str:
+        """The engine selected for ``capability`` (this screen's by default).
+
+        With none selected, it selects ``readiness.default_engine`` and says so.
+        """
+        key = capability or self.capability
+        selector = state.current_engine(key)
+        if not selector:
+            selector = readiness.default_engine(key)
+            state.set_engine(key, selector)
+            self.app.notify(f"{catalog.CAPABILITIES[key].label} engine set to {selector}.")
+            self.refresh_engine_bar()
+        return selector
+
+    def require_ready(self, capability: str = "") -> bool:
+        """True when ``capability`` (this screen's by default) can run here.
+
+        A saved model the provider has retired is replaced with the engine's
+        default. When the capability cannot run, the result pane says why.
+        """
+        key = capability or self.capability
+        self.selected_engine(key)
+        reason = readiness.unready_reason(key)
+        if reason:
+            self.set_result("result", f"[yellow]{escape(reason)}[/yellow]")
+        else:
+            healed = state.heal_retired_model(key)
+            if healed is not None:
+                old, new = healed
+                self.app.notify(f"{old} is retired; switched to {new}.", severity="warning")
+        self.refresh_engine_bar()
+        return not reason
+
+    # ── the engine bar ───────────────────────────────────────────────
+
+    def refresh_engine_bar(self) -> None:
+        for bar in self.query(EngineBar):
+            bar.refresh_line()
+
+    def on_engine_bar_changed(self, event: EngineBar.Changed) -> None:
+        self.engine_changed()
+
+    def engine_changed(self) -> None:
+        """Called after the user picks another engine or model. Override to
+        reset what depended on the old one."""
+
+    # ── running a call ───────────────────────────────────────────────
 
     def run_worker(self, work: Any, *args: Any, **kwargs: Any) -> Any:  # type: ignore[override]
         """Textual's ``run_worker``, tagged with the customer and project picked now."""
@@ -251,11 +319,7 @@ class CapabilityScreen(Vertical):
         the worker thread), and on success reveals the observability pane when
         observability is enabled so the events the call emitted are visible.
         """
-        if not self.app.ensure_capability_ready("completions"):  # type: ignore[attr-defined]
-            self.set_result(
-                "result",
-                "[yellow]Completions engine not configured (needed to generate prompts).[/yellow]",
-            )
+        if not self.require_ready("completions"):
             return
         from ... import promptgen
 

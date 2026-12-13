@@ -6,7 +6,7 @@ from rich.markup import escape
 from textual import on
 from textual.app import ComposeResult
 from textual.containers import Horizontal
-from textual.widgets import Button, Input, Static
+from textual.widgets import Button, Input
 
 from ... import catalog, fallback, samples, state
 from ..modals import ChoiceModal
@@ -121,9 +121,9 @@ def _prompt_params(engine: str, *, system_prompt=None, image=None, mime_type="im
 class CompletionsScreen(CapabilityScreen):
     title_text = "Completions"
     subtitle_text = "Send for a full reply, or Stream to watch the response arrive live."
+    capability = CAPABILITY
 
     def compose_body(self) -> ComposeResult:
-        yield Static("", classes="field-label", id="engine-line")
         yield Input(placeholder="Type a prompt, or use a sample below…", id="prompt")
         with Horizontal(classes="actions"):
             yield Button("Send", variant="primary", id="send")
@@ -141,20 +141,10 @@ class CompletionsScreen(CapabilityScreen):
             yield Button("Batch", id="batch")
             yield Button("Per-call timeout…", id="timeout")
 
-    def on_mount(self) -> None:
-        self._refresh_engine_line()
-
-    def _refresh_engine_line(self) -> None:
-        engine = state.current_engine(CAPABILITY) or "unset"
-        model = state.current_model(CAPABILITY) or "provider default"
-        self.query_one("#engine-line", Static).update(f"engine: {engine}   model: {model}")
-
     def _send(self, prompt: str) -> None:
-        if not prompt.strip():
-            self.set_result("result", "[yellow]Enter a prompt first.[/yellow]")
+        if self.require_text(prompt, "a prompt") is None:
             return
-        if not self.app.ensure_capability_ready(CAPABILITY):  # type: ignore[attr-defined]
-            self.set_result("result", "[yellow]Engine not configured.[/yellow]")
+        if not self.require_ready():
             return
 
         def call() -> str:
@@ -170,7 +160,6 @@ class CompletionsScreen(CapabilityScreen):
 
         self.run_blocking(
             call,
-            on_success=lambda text: self.set_result("result", text),
             description=f"Completions via {state.current_engine(CAPABILITY)}",
         )
 
@@ -183,11 +172,9 @@ class CompletionsScreen(CapabilityScreen):
         self._send(self.query_one("#prompt", Input).value)
 
     def _stream(self, prompt: str) -> None:
-        if not prompt.strip():
-            self.set_result("result", "[yellow]Enter a prompt first.[/yellow]")
+        if self.require_text(prompt, "a prompt") is None:
             return
-        if not self.app.ensure_capability_ready(CAPABILITY):  # type: ignore[attr-defined]
-            self.set_result("result", "[yellow]Engine not configured.[/yellow]")
+        if not self.require_ready():
             return
         # The library refuses to stream while PII redaction is on (redaction
         # cannot be guaranteed across chunk boundaries). Check up front for a
@@ -222,11 +209,9 @@ class CompletionsScreen(CapabilityScreen):
         """The typed prompt once the engine is configured, else None (with the
         reason already shown in the result pane)."""
         prompt = self.query_one("#prompt", Input).value
-        if not prompt.strip():
-            self.set_result("result", "[yellow]Enter a prompt first.[/yellow]")
+        if self.require_text(prompt, "a prompt") is None:
             return None
-        if not self.app.ensure_capability_ready(CAPABILITY):  # type: ignore[attr-defined]
-            self.set_result("result", "[yellow]Engine not configured.[/yellow]")
+        if not self.require_ready():
             return None
         return prompt
 
@@ -298,7 +283,6 @@ class CompletionsScreen(CapabilityScreen):
 
         self.run_blocking(
             call,
-            on_success=lambda text: self.set_result("result", text),
             description=f"Completion with a {seconds}s per-call timeout",
         )
 
@@ -311,8 +295,7 @@ class CompletionsScreen(CapabilityScreen):
         self.generate_prompt("completion", fill)
 
     def _run_with_params(self, user_prompt: str, *, system_prompt=None, image_path=None) -> None:
-        if not self.app.ensure_capability_ready(CAPABILITY):  # type: ignore[attr-defined]
-            self.set_result("result", "[yellow]Engine not configured.[/yellow]")
+        if not self.require_ready():
             return
         engine = state.current_engine(CAPABILITY)
 
@@ -342,7 +325,6 @@ class CompletionsScreen(CapabilityScreen):
 
         self.run_blocking(
             call,
-            on_success=lambda text: self.set_result("result", text),
             description=f"Completions via {engine}",
         )
 
@@ -387,8 +369,7 @@ class CompletionsScreen(CapabilityScreen):
 
     @on(Button.Pressed, "#info")
     def _on_info(self) -> None:
-        if not self.app.ensure_capability_ready(CAPABILITY):  # type: ignore[attr-defined]
-            self.set_result("result", "[yellow]Engine not configured.[/yellow]")
+        if not self.require_ready():
             return
 
         def call() -> str:
@@ -434,18 +415,15 @@ class CompletionsScreen(CapabilityScreen):
 
         self.run_blocking(
             call,
-            on_success=lambda text: self.set_result("result", text),
             description="Fetching model info",
         )
 
     @on(Button.Pressed, "#count")
     def _on_count(self) -> None:
         prompt = self.query_one("#prompt", Input).value
-        if not prompt.strip():
-            self.set_result("result", "[yellow]Enter a prompt to count first.[/yellow]")
+        if self.require_text(prompt, "a prompt to count") is None:
             return
-        if not self.app.ensure_capability_ready(CAPABILITY):  # type: ignore[attr-defined]
-            self.set_result("result", "[yellow]Engine not configured.[/yellow]")
+        if not self.require_ready():
             return
 
         def call() -> str:
@@ -470,14 +448,12 @@ class CompletionsScreen(CapabilityScreen):
 
         self.run_blocking(
             call,
-            on_success=lambda text: self.set_result("result", text),
             description=f"Counting tokens via {state.current_engine(CAPABILITY)}",
         )
 
     @on(Button.Pressed, "#batch")
     def _on_batch(self) -> None:
-        if not self.app.ensure_capability_ready(CAPABILITY):  # type: ignore[attr-defined]
-            self.set_result("result", "[yellow]Engine not configured.[/yellow]")
+        if not self.require_ready():
             return
         prompts = list(samples.COMPLETION_PROMPTS)
         prompt_by_id = {f"q{index}": prompt for index, prompt in enumerate(prompts, start=1)}

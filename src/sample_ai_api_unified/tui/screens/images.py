@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import time
 
+from rich.markup import escape
 from textual import on
 from textual.app import ComposeResult
 from textual.containers import Horizontal
-from textual.widgets import Button, Input, Static
+from textual.widgets import Button, Input
 
 from ... import paths, samples, state
 from ..fileutil import open_file
@@ -38,29 +39,18 @@ def _default_properties(engine: str):
 class ImagesScreen(CapabilityScreen):
     title_text = "Image generation"
     subtitle_text = "Generate an image; it is saved to generated_images/ and opened."
+    capability = CAPABILITY
 
     def compose_body(self) -> ComposeResult:
-        yield Static("", classes="field-label", id="engine-line")
         yield Input(placeholder="Image prompt…", id="prompt")
         with Horizontal(classes="actions"):
             yield Button("Generate image", variant="primary", id="generate")
             yield Button("Sample prompt", id="sample")
             yield Button("Generate prompt", id="gen-prompt")
 
-    def on_mount(self) -> None:
-        engine = state.current_engine(CAPABILITY) or "unset"
-        # Show the model the next call will use: a retired saved model is
-        # replaced by the engine default when generation starts.
-        resolved, _ = state.resolve_model(CAPABILITY)
-        model = resolved or "provider default"
-        self.query_one("#engine-line", Static).update(f"engine: {engine}   model: {model}")
-
-    def _generate(self, prompt: str) -> None:
-        if not prompt.strip():
-            self.set_result("result", "[yellow]Enter a prompt first.[/yellow]")
-            return
-        if not self.app.ensure_capability_ready(CAPABILITY):  # type: ignore[attr-defined]
-            self.set_result("result", "[yellow]Engine not configured.[/yellow]")
+    def _generate(self, text: str) -> None:
+        prompt = self.require_text(text, "a prompt")
+        if prompt is None or not self.require_ready():
             return
         engine = state.current_engine(CAPABILITY)
 
@@ -79,13 +69,10 @@ class ImagesScreen(CapabilityScreen):
                 saved.append(out_path)
             for out_path in saved:
                 open_file(out_path)
-            return f"Prompt:\n{prompt}\n\nSaved:\n" + "\n".join(str(p) for p in saved)
+            listing = "\n".join(escape(str(path)) for path in saved)
+            return f"Prompt:\n{escape(prompt)}\n\nSaved:\n{listing}"
 
-        self.run_blocking(
-            call,
-            on_success=lambda text: self.set_result("result", text),
-            description=f"Generating image via {engine}",
-        )
+        self.run_blocking(call, description=f"Generating image via {engine}")
 
     @on(Button.Pressed, "#generate")
     def _on_generate(self) -> None:
@@ -100,7 +87,7 @@ class ImagesScreen(CapabilityScreen):
         def fill(text: str) -> None:
             self.query_one("#prompt", Input).value = text
             self.set_result(
-                "result", f"Generated prompt (press Generate image to run it):\n\n{text}"
+                "result", f"Generated prompt (press Generate image to run it):\n\n{escape(text)}"
             )
 
         self.generate_prompt("image", fill)

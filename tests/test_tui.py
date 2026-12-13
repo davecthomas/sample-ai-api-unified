@@ -14,7 +14,7 @@ pytest.importorskip("ai_api_unified")
 from textual.widgets import DataTable, Input, Static  # noqa: E402
 
 from sample_ai_api_unified.tui.app import SCREENS, SampleApp  # noqa: E402
-from sample_ai_api_unified.tui.modals import ChoiceModal  # noqa: E402
+from sample_ai_api_unified.tui.modals import ChoiceModal, OnboardingModal  # noqa: E402
 
 # offline_env is provided by tests/conftest.py.
 
@@ -70,7 +70,9 @@ async def test_structured_gating(offline_env, monkeypatch):
         screen = pilot.app.query_one("StructuredScreen")
         await pilot.click("#contact")
         await pilot.pause()
-        assert "not configured" in str(screen.query_one("#result", Static).renderable)
+        assert "no OpenAI credentials (OPENAI_API_KEY)" in str(
+            screen.query_one("#result", Static).renderable
+        )
 
 
 async def test_video_generate_prompts_for_confirmation(offline_env, monkeypatch):
@@ -435,7 +437,7 @@ async def test_videos_display_resolves_stale_model_without_writing(offline_env, 
     async with SampleApp().run_test(size=(120, 44)) as pilot:
         pilot.app.show_screen("videos")
         await pilot.pause()
-        line = str(pilot.app.query_one("VideosScreen").query_one("#engine-line", Static).renderable)
+        line = str(pilot.app.query_one("VideosScreen").query_one(".engine-line", Static).renderable)
         assert "veo-3.1-lite-generate-preview" in line  # the resolved Developer-API default
         assert writes == []  # a mere mount persisted nothing
 
@@ -456,24 +458,41 @@ async def test_related_rank_gates_on_completions(offline_env, monkeypatch):
         await pilot.pause()
         screen = pilot.app.query_one("EmbeddingsScreen")
         screen.query_one("#text", Input).value = "dogs like to sniff things"
-        monkeypatch.delenv("COMPLETIONS_ENGINE", raising=False)  # generation unavailable
+        monkeypatch.setenv("COMPLETIONS_ENGINE", "openai")  # generation unavailable
+        monkeypatch.delenv("OPENAI_API_KEY", raising=False)
         await pilot.click("#related")
         await pilot.pause()
-        assert "Completions engine not configured" in str(
+        assert "no OpenAI credentials (OPENAI_API_KEY)" in str(
             screen.query_one("#result", Static).renderable
         )
 
 
 async def test_readiness_gating(offline_env, monkeypatch):
     async with SampleApp().run_test() as pilot:
-        assert pilot.app.ensure_capability_ready("completions") is True
-
-        monkeypatch.delenv("COMPLETIONS_ENGINE", raising=False)
-        assert pilot.app.ensure_capability_ready("completions") is False
+        screen = pilot.app.query_one("CompletionsScreen")
+        assert screen.require_ready() is True
 
         monkeypatch.setenv("COMPLETIONS_ENGINE", "openai")
         monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-        assert pilot.app.ensure_capability_ready("completions") is False
+        assert screen.require_ready() is False
+
+
+async def test_readiness_picks_the_first_engine_with_credentials(offline_env, monkeypatch):
+    from sample_ai_api_unified import state
+
+    picked = {}
+    monkeypatch.setattr(
+        state, "set_engine", lambda capability, selector: picked.update({capability: selector})
+    )
+    monkeypatch.delenv("COMPLETIONS_ENGINE", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    async with SampleApp().run_test() as pilot:
+        notices = []
+        monkeypatch.setattr(pilot.app, "notify", lambda message, **kw: notices.append(message))
+        pilot.app.query_one("CompletionsScreen").require_ready()
+    assert picked == {"completions": "google-gemini"}
+    assert notices[0] == "Completions engine set to google-gemini."
 
 
 async def test_completions_empty_prompt_warns(offline_env):
@@ -491,7 +510,9 @@ async def test_completions_unconfigured_engine_warns(offline_env, monkeypatch):
         screen = pilot.app.query_one("CompletionsScreen")
         screen._send("hello")
         await pilot.pause()
-        assert "not configured" in str(screen.query_one("#result", Static).renderable)
+        assert "no OpenAI credentials (OPENAI_API_KEY)" in str(
+            screen.query_one("#result", Static).renderable
+        )
 
 
 async def test_completions_stream_renders_chunks_live(offline_env, monkeypatch):
@@ -976,14 +997,17 @@ async def test_multimodal_no_silent_engine_switch(offline_env, monkeypatch):
 
 async def test_generate_prompt_needs_completions(offline_env, monkeypatch):
     """Generation gates on the completions engine, not the screen's own engine."""
-    monkeypatch.delenv("COMPLETIONS_ENGINE", raising=False)
-    async with SampleApp().run_test() as pilot:
-        pilot.app.show_screen("completions")
+    monkeypatch.setenv("COMPLETIONS_ENGINE", "openai")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    async with SampleApp().run_test(size=(120, 44)) as pilot:
+        pilot.app.show_screen("images")
         await pilot.pause()
-        screen = pilot.app.query_one("CompletionsScreen")
-        await pilot.click("#generate")
+        screen = pilot.app.query_one("ImagesScreen")
+        await pilot.click("#gen-prompt")
         await pilot.pause()
-        assert "not configured" in str(screen.query_one("#result", Static).renderable)
+        assert "no OpenAI credentials (OPENAI_API_KEY)" in str(
+            screen.query_one("#result", Static).renderable
+        )
 
 
 async def test_structured_shows_full_prompt(offline_env, monkeypatch):
@@ -1025,7 +1049,6 @@ async def test_structured_shows_full_prompt(offline_env, monkeypatch):
 
 async def test_onboarding_modal_saves_keys(offline_env, monkeypatch):
     from sample_ai_api_unified import catalog
-    from sample_ai_api_unified.tui.modals import OnboardingModal
 
     saved = {}
     monkeypatch.setattr(
@@ -1091,9 +1114,11 @@ async def test_readiness_gate_heals_a_retired_model(offline_env, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     monkeypatch.setenv("IMAGE_MODEL_NAME", "dall-e-3")
     async with SampleApp().run_test() as pilot:
+        pilot.app.show_screen("images")
+        await pilot.pause()
         notices = []
         monkeypatch.setattr(pilot.app, "notify", lambda message, **kw: notices.append(message))
-        assert pilot.app.ensure_capability_ready("images") is True
+        assert pilot.app.query_one("ImagesScreen").require_ready() is True
     assert healed == {"images": "gpt-image-2.5-sunburst"}
     assert notices == ["dall-e-3 is retired; switched to gpt-image-2.5-sunburst."]
 
@@ -1111,9 +1136,9 @@ def _speech_env(monkeypatch, *, aws_profile: str = "test-profile", openai_key: s
         monkeypatch.setenv(key, "")
     # Nova Sonic needs Python 3.12 (test_speech_screen_needs_python_312), and
     # CI runs 3.11. These tests drive the screen past that gate with fakes.
-    from sample_ai_api_unified.tui.screens import speech_to_speech as screen_module
+    from sample_ai_api_unified import readiness
 
-    monkeypatch.setattr(screen_module, "min_python", lambda selector: None)
+    monkeypatch.setattr(readiness, "min_python", lambda capability, selector: None)
 
 
 async def _wait_for(pilot, predicate, attempts: int = 200) -> None:
@@ -1202,7 +1227,7 @@ async def test_speech_screen_without_aws_credentials_does_not_start(offline_env,
         screen = pilot.app.query_one(screen_module.SpeechToSpeechScreen)
         screen.query_one("#start", Button).press()
         await pilot.pause()
-        assert "nova-sonic needs AWS Bedrock credentials" in screen._last_result
+        assert "nova-sonic: no AWS Bedrock credentials" in screen._last_result
         assert not built
         assert not screen.query_one("#start", Button).disabled
 
@@ -1346,10 +1371,11 @@ async def test_speech_status_names_the_end_and_warns_before_idle(offline_env, mo
 async def test_speech_screen_needs_python_312(offline_env, monkeypatch):
     from textual.widgets import Button
 
+    from sample_ai_api_unified import readiness
     from sample_ai_api_unified.tui.screens import speech_to_speech as screen_module
 
     _speech_env(monkeypatch)
-    monkeypatch.setattr(screen_module, "min_python", lambda selector: (99, 0))
+    monkeypatch.setattr(readiness, "min_python", lambda capability, selector: (99, 0))
     built: list[bool] = []
     monkeypatch.setattr(screen_module, "build_client", lambda: built.append(True))
 
@@ -1359,27 +1385,8 @@ async def test_speech_screen_needs_python_312(offline_env, monkeypatch):
         screen = pilot.app.query_one(screen_module.SpeechToSpeechScreen)
         screen.query_one("#start", Button).press()
         await pilot.pause()
-        assert "nova-sonic needs Python 99.0 or later" in screen._last_result
+        assert "nova-sonic needs Python 99.0; this app runs on" in screen._last_result
         assert not built
-
-
-def test_speech_engine_unready_names_python_then_credentials(offline_env, monkeypatch):
-    from sample_ai_api_unified.tui.screens import speech_to_speech as screen_module
-
-    _speech_env(monkeypatch, aws_profile="", openai_key="sk-test")
-    assert screen_module.engine_unready("openai-realtime") == ""
-    assert screen_module.engine_unready("nova-sonic") == "no AWS Bedrock credentials"
-    monkeypatch.setattr(screen_module, "min_python", lambda selector: (99, 0))
-    assert screen_module.engine_unready("nova-sonic") == "needs Python 99.0"
-
-
-def test_speech_min_python_comes_from_the_library_registry():
-    pytest.importorskip("ai_api_unified.speech_to_speech")
-    from sample_ai_api_unified.tui.screens import speech_to_speech as screen_module
-
-    assert screen_module.min_python("nova-sonic") == (3, 12)
-    assert screen_module.min_python("openai-realtime") is None
-    assert screen_module.min_python("no-such-engine") is None
 
 
 async def test_speech_screen_starts_openai_realtime_when_only_openai_has_a_key(
@@ -1444,13 +1451,17 @@ async def test_speech_engine_picker_switches_engine_and_resets_the_voice(offline
         assert labels[0] == "nova-sonic (current) · Amazon Nova Sonic, 8-minute sessions"
         assert labels[1] == "openai-realtime · no OpenAI credentials"
         pilot.app.screen.dismiss("openai-realtime")
+        # OpenAI has no key, so the key form opens; cancelling keeps the engine.
+        await _wait_for(pilot, lambda: isinstance(pilot.app.screen, OnboardingModal))
+        pilot.app.screen.dismiss(False)
         await pilot.pause()
         assert os.environ["SPEECH_TO_SPEECH_ENGINE"] == "openai-realtime"
         assert os.environ["SPEECH_TO_SPEECH_MODEL_NAME"] == "gpt-realtime-2.1"
         assert screen._voice_id is None
-        assert "no OpenAI credentials, so Start will not run yet" in screen._last_result
-        line = str(screen.query_one("#engine-line", Static).renderable)
+        assert "Press Start" in screen._last_result
+        line = str(screen.query_one(".engine-line", Static).renderable)
         assert "openai-realtime" in line and "gpt-realtime-2.1" in line
+        assert "no OpenAI credentials (OPENAI_API_KEY)" in line
         assert str(screen.query_one("#s2s-status", Static).renderable) == ""
 
 
@@ -1532,7 +1543,9 @@ async def test_classification_screen_without_credentials(offline_env, monkeypatc
         pilot.app.show_screen("classification")
         await pilot.pause()
         await pilot.click("#classify")
-        await _wait_for(pilot, lambda: "No classifier" in _classification_result(pilot))
+        await _wait_for(
+            pilot, lambda: "needs GOOGLE_GEMINI_API_KEY" in _classification_result(pilot)
+        )
     assert client.calls == []
 
 

@@ -8,7 +8,7 @@ from rich.markup import escape
 from textual import on
 from textual.app import ComposeResult
 from textual.containers import Horizontal
-from textual.widgets import Button, Static
+from textual.widgets import Button
 
 from ... import state
 from ...structured_schemas import contact_extraction_class, trip_plan_class
@@ -31,13 +31,13 @@ class StructuredScreen(CapabilityScreen):
         "Prompt-engineered strict_schema_prompt, and native send_structured_output "
         "sync or async (2.15)."
     )
+    capability = CAPABILITY
 
     # Optional generated source text for contact extraction; None uses the
     # built-in example.
     _source_text: str | None = None
 
     def compose_body(self) -> ComposeResult:
-        yield Static("", classes="field-label", id="engine-line")
         with Horizontal(classes="actions"):
             yield Button("Contact extraction", variant="primary", id="contact")
             yield Button("Trip plan", id="trip")
@@ -47,18 +47,8 @@ class StructuredScreen(CapabilityScreen):
             yield Button("Structured output (native)", id="structured-output")
             yield Button("Structured output (async)", id="structured-async")
 
-    def on_mount(self) -> None:
-        engine = state.current_engine(CAPABILITY) or "unset"
-        self.query_one("#engine-line", Static).update(f"engine: {engine}")
-
-    def _ready(self) -> bool:
-        if self.app.ensure_capability_ready(CAPABILITY):  # type: ignore[attr-defined]
-            return True
-        self.set_result("result", "[yellow]Engine not configured.[/yellow]")
-        return False
-
     def _run(self, response_class) -> None:
-        if not self._ready():
+        if not self.require_ready():
             return
         prompt = response_class.get_prompt()
 
@@ -77,7 +67,6 @@ class StructuredScreen(CapabilityScreen):
 
         self.run_blocking(
             call,
-            on_success=lambda text: self.set_result("result", text),
             description=f"Structured response via {state.current_engine(CAPABILITY)}",
         )
 
@@ -163,7 +152,7 @@ class StructuredScreen(CapabilityScreen):
         """Native single-shot extraction: prose in, a parsed dict out, with a
         normalized finish_reason and token usage — distinct from the older,
         prompt-engineered strict_schema_prompt above."""
-        if not self._ready():
+        if not self.require_ready():
             return
 
         def call() -> dict:
@@ -200,7 +189,7 @@ class StructuredScreen(CapabilityScreen):
     def _on_structured_async(self) -> None:
         """The async variant (library 2.14/2.15): asend_structured_output
         awaited on Textual's own event loop, with a per-call timeout."""
-        if not self._ready():
+        if not self.require_ready():
             return
 
         async def call() -> dict:
@@ -241,7 +230,7 @@ class StructuredScreen(CapabilityScreen):
     @on(Button.Pressed, "#limit")
     def _on_limit(self) -> None:
         """Show the library rejecting an undersized token budget."""
-        if not self._ready():
+        if not self.require_ready():
             return
 
         def call() -> str:
@@ -260,6 +249,5 @@ class StructuredScreen(CapabilityScreen):
 
         self.run_blocking(
             call,
-            on_success=lambda text: self.set_result("result", text),
             description="Token-limit guard rail",
         )
