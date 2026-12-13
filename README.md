@@ -43,7 +43,7 @@ expanding it scrolls it into view.
 | Capability | Library surface |
 | --- | --- |
 | Completions | `send_prompt_with_result` and `asend_prompt_with_result` (the reply plus the engine, model, tokens, cost, cache hit, thinking, guardrail flags and fallback that served it), `send_prompt_streaming`, `count_tokens` (Claude and Bedrock). Per-call options: system prompt, `max_response_tokens`, `request_timeout_seconds`, thinking level, prompt-cache hint, response-cache mode, a model pin, attached images, and built-in tools (`other_params.builtin_tools`; see [Built-in tools](#built-in-tools)). A streamed prompt shows its tools after the last piece. `submit_batch`/`get_batch`/`get_batch_results` (Claude Message Batches), pricing and lifecycle via `capabilities.pricing` and `compute_completion_cost` |
-| Conversation | Multi-turn `send_conversation` → `AITurnResult` (text, `finish_reason`, `usage`, cost, and built-in tool results), with the same options panel plus temperature, no fallback, and `builtin_tools=`; Continue resumes a turn that finished `paused`, and Approve or Deny answers an MCP server's approval request; a caller-owned tool-use loop with `AITool` + `extend_messages_with_turn` + `build_tool_result_message` (gated on `supports_tool_use`); an async turn via `asend_conversation` on the event loop (gated on `supports_async`); a fail-fast turn with `request_timeout_seconds` + `provider_options` carrying the reserved `retry_policy` override |
+| Conversation | Multi-turn `send_conversation` → `AITurnResult` (text, `finish_reason`, `usage`, cost, and built-in tool results), with the same options panel plus temperature, no fallback, and `builtin_tools=`; Continue resumes a turn that finished `paused`, and Approve or Deny answers an MCP server's approval request; a streamed turn via `send_conversation_streaming` (text as the model writes it, then the finished `AITurnResult`); a caller-owned tool-use loop with `AITool` + `extend_messages_with_turn` + `build_tool_result_message` (gated on `supports_tool_use`); an async turn via `asend_conversation` on the event loop (gated on `supports_async`); a fail-fast turn with `request_timeout_seconds` + `provider_options` carrying the reserved `retry_policy` override |
 | Structured responses | An editable prompt and JSON schema, with Person, Sentiment, Contact card and Invoice lines templates. `send_structured_output` and `asend_structured_output` with `response_schema` return `AIStructuredOutputResult` (parsed `data`, `finish_reason`, usage, cost, and the model that answered). Options: system prompt, max tokens, timeout, temperature, thinking, prompt and response cache, model pin, no fallback, and images as `media_part`s. `StructuredOutputValidationError` shows the raw answer. `strict_schema_prompt` runs on the same schema, and its 2,048-token floor raises `StructuredResponseTokenLimitError` |
 | Classification | `AIFactory.get_ai_classifier_client()`; `classify_choice`, `classify_predicate`, and `classify_score` → `AIClassificationResult` (`choice`, `probability`, `score`, `probabilities`, `confidence`, `usage`, `latency_ms`); the engine's `capabilities` (question kinds, `pricing`); pictures described first through `send_conversation` with `media_part`, since no classifier reads images |
 | Embeddings | `generate_embeddings`, batches, cosine similarity, multimodal embeddings (`gemini-embedding-2`), capabilities descriptor |
@@ -86,7 +86,16 @@ batch support.
 
 The conversation screen exercises the engine-agnostic conversation API added in
 library 2.14/2.15. **Send turn** calls `send_conversation` and keeps the running
-history, showing each turn's `finish_reason` and token `usage`. **Tool-use demo**
+history, showing each turn's `finish_reason` and token `usage`. **Stream turn**
+sends the same turn through `send_conversation_streaming`: the answer appears as
+the model writes it (and, on Claude with a thinking level set, its reasoning
+above it), then the last event's `turn` joins the history like a sent turn,
+tool calls included. Every completions engine streams turns from library 4.16.
+A stream can fail after some text, for instance when it ends early; the screen
+keeps that text above the error and leaves the history as it was. On Bedrock a
+streamed turn needs the `bedrock:InvokeModelWithResponseStream` permission. A
+streamed turn cannot pin a model, so the library refuses one set in the options
+panel. **Tool-use demo**
 runs a caller-owned loop: it registers a `lookup_ticket` tool, and when the model
 returns `finish_reason == "tool_use"` the app executes the tool locally, feeds the
 result back with `build_tool_result_message`, and continues — the whole loop is
@@ -258,7 +267,7 @@ engine option:
 
 | Capability | Engines |
 | --- | --- |
-| Completions | `openai` and `openai-responses` (GPT-6.1/6/5.6/5.5/5.4/5.2/5 and the deprecated 4.1/4o, via Chat Completions or the Responses API; `gpt-5.6-luna` by default), `claude` (native Anthropic Messages API: Fable 5.2/5.1/5, Opus 5.5/5/4.8/4.7/4.6, Sonnet 5.5/5/4.6, Haiku 5.5/4.5 — streams and counts tokens), `google-gemini` (Gemini 4 Carbon/Argon/Hydrogen, 3.8/3.7/3.6/3.5 Flash, 3.5/3.1 Flash-Lite, 3.1 Pro preview, 2.5 Pro/Flash/Flash-Lite), `openai-compatible` (the [gateway](#the-ai-api-unified-http-gateway)), `bedrock` (any Bedrock model: Amazon Ergo, Nova and Nova 2 Lite, DeepSeek, Qwen, GLM), and the Bedrock-routed `nova`, `anthropic` (Claude 5.x on Bedrock), `llama`, `mistral`, `cohere`, `ai21` |
+| Completions | `openai` and `openai-responses` (GPT-6.1/6/5.6/5.5/5.4/5.2/5 and the deprecated 4.1/4o, via Chat Completions or the Responses API; `gpt-5.6-luna` by default), `claude` (native Anthropic Messages API: Fable 5.2/5.1/5, Opus 5.5/5/4.8/4.7/4.6, Sonnet 5.5/5/4.6, Haiku 5.5/4.5 — counts tokens), `google-gemini` (Gemini 4 Carbon/Argon/Hydrogen, 3.8/3.7/3.6/3.5 Flash, 3.5/3.1 Flash-Lite, 3.1 Pro preview, 2.5 Pro/Flash/Flash-Lite), `openai-compatible` (the [gateway](#the-ai-api-unified-http-gateway)), `bedrock` (any Bedrock model: Amazon Ergo, Nova and Nova 2 Lite, DeepSeek, Qwen, GLM), and the Bedrock-routed `nova`, `anthropic` (Claude 5.x on Bedrock), `llama`, `mistral`, `cohere`, `ai21` |
 | Embeddings | `openai` (3 models), `google-gemini` (`gemini-embedding-001`, multimodal `gemini-embedding-2`), `titan` (v1, v2) |
 | Images | `openai` (`gpt-image-2.6`/`2.5` Sunburst and Flare, `gpt-image-2`, `gpt-image-1.5`, `gpt-image-1-mini`), `google-gemini` (`gemini-nano-banana-2.1`, `gemini-3.1-flash-image`, `gemini-3.1-flash-lite-image`, `gemini-3-pro-image`, `gemini-2.5-flash-image`), `nova-canvas` |
 | Videos | `openai` (no models: OpenAI retired Sora on 2026-09-24), `google-gemini` (Developer-API Veo models: `veo-3.1-generate-preview`, `veo-3.1-fast-generate-preview`, `veo-3.1-lite-generate-preview`), `nova-reel` |
@@ -512,6 +521,9 @@ jq -c 'select(.tag_customer_id == "cus_acme" and .tag_project_name == "support-b
   `aws login` or SSO profile) and leave the static key variables unset: boto3
   reads static keys before the profile. With `AWS_PROFILE` set, the app treats
   AWS as configured without static keys.
+- **Bedrock refuses Stream or Stream turn with AccessDenied**: streaming calls
+  `InvokeModelWithResponseStream`, a separate IAM action from `InvokeModel`. Add
+  `bedrock:InvokeModelWithResponseStream` to the role or user's policy.
 - **OpenAI voice on an old library**: ai-api-unified 2.6.0's `AIVoiceOpenAI`
   references an undefined `user` field; the app shims it at client creation.
   Current releases define it, and the shim does nothing.

@@ -58,6 +58,17 @@ class _FakeClient:
         )
         return self._turns.pop(0)
 
+    def send_conversation_streaming(self, system_prompt, messages, **kwargs):
+        """Yields the next turn's text a word at a time, then the turn."""
+        self.sent.append(
+            {"system": system_prompt, "messages": list(messages), "stream": True, "kwargs": kwargs}
+        )
+        turn = self._turns.pop(0)
+        yield aiu.AIConversationStreamEvent(thinking="Weighing it. ")
+        for word in (turn.text or "").split(" "):
+            yield aiu.AIConversationStreamEvent(text=word + " ")
+        yield aiu.AIConversationStreamEvent(turn=turn)
+
     async def asend_conversation(self, system_prompt, messages, **kwargs):
         self.sent.append({"system": system_prompt, "messages": list(messages), "async": True})
         return self._turns.pop(0)
@@ -173,6 +184,56 @@ async def test_failed_turn_does_not_wedge_history(offline_env, monkeypatch):
         # The failed turn left no orphan user message to break the next turn.
         assert screen._messages == []
         assert "transient network error" in _rendered(screen)
+        assert screen._busy is False
+
+
+async def test_stream_turn_shows_pieces_then_keeps_the_turn(offline_env, install_client):
+    client = install_client([_turn(text="streamed reply here")])
+    async with SampleApp().run_test(size=(120, 44)) as pilot:
+        screen = await _open(pilot)
+        shown = []
+        set_result = screen.set_result
+        screen.set_result = lambda widget, text: (shown.append(text), set_result(widget, text))
+        screen.query_one("#message", Input).value = "hello"
+        await pilot.click("#stream")
+        await pilot.app.workers.wait_for_complete()
+        await pilot.pause()
+        # The pane showed the reasoning and the text before the turn finished.
+        live = [text for text in shown if "▌" in text]
+        assert any("Thinking: Weighing it." in text for text in live)
+        assert any("streamed reply" in text and "here" not in text for text in live)
+        out = _rendered(screen)
+        assert "streamed reply here" in out and "send_conversation_streaming" in out
+        assert "finish complete" in out and "Thinking" not in out
+        assert client.sent[0]["stream"] is True
+        assert client.sent[0]["kwargs"]["max_response_tokens"] == 1024
+        # The finished turn joins the history, as a sent turn does.
+        assert screen._messages[-1]["_turn"] is True
+        assert screen._transcript == [("you", "hello"), ("assistant", "streamed reply here")]
+
+
+async def test_stream_error_after_text_keeps_the_text(offline_env, monkeypatch):
+    class _Breaks:
+        capabilities = _FakeCaps(tool=True)
+        model_name = "fake-model"
+
+        def send_conversation_streaming(self, *a, **k):
+            yield aiu.AIConversationStreamEvent(text="A partial ans")
+            raise aiu.AiProviderRequestError("The stream ended before the turn finished.")
+
+    monkeypatch.setattr(aiu.AIFactory, "get_ai_completions_client", staticmethod(lambda: _Breaks()))
+    async with SampleApp().run_test(size=(120, 44)) as pilot:
+        screen = await _open(pilot)
+        screen.query_one("#message", Input).value = "hi"
+        await pilot.click("#stream")
+        await pilot.app.workers.wait_for_complete()
+        await pilot.pause()
+        out = _rendered(screen)
+        assert "A partial ans" in out and "ended before the turn finished" in out
+        assert out.index("A partial ans") < out.index("ended before")
+        assert "▌" not in out
+        # The failed turn left the history as it was.
+        assert screen._messages == [] and screen._transcript == []
         assert screen._busy is False
 
 

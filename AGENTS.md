@@ -98,7 +98,9 @@ headline, severity, and hint from the library's exception type, and
 `errors.report(exc, action=...)` also logs it to the `sample_ai_api_unified`
 logger, which the log file under `./logs` records. A screen calls
 `CapabilityScreen.report_error`. `run_blocking`, `run_awaitable`, and
-`run_streaming` already do, for the call and for rendering its result.
+`run_streaming` already do, for the call and for rendering its result. A call
+that showed something before it failed, such as a stream's text, passes that
+markup to `report_error` as `above`, so the error appears under it.
 
 Catch the library's specific exception type where the app has a different
 answer for it, and let everything else reach the runner's error boundary. A

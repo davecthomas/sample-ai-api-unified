@@ -162,11 +162,13 @@ class CapabilityScreen(Vertical):
             self.query_one("#result-scroll").scroll_visible(animate=False)
 
     def report_error(
-        self, error: BaseException, *, action: str, result_id: str = "result"
+        self, error: BaseException, *, action: str, result_id: str = "result", above: str = ""
     ) -> errors.CallError:
-        """Log a failed call and show it in the result pane."""
+        """Log a failed call and show it in the result pane, under ``above``:
+        markup for what the call showed before it failed, such as streamed text."""
         described = errors.report(error, action=action)
-        self.set_result(result_id, described.markup())
+        body = f"{above}\n\n{described.markup()}" if above else described.markup()
+        self.set_result(result_id, body)
         return described
 
     def _deliver(
@@ -336,12 +338,9 @@ class CapabilityScreen(Vertical):
         text: str,
         extra: str = "",
     ) -> None:
-        described = errors.report(error, action=description)
-        if not self.is_mounted:
-            return
-        streamed = f"{escape(prefix)}{escape(text)}\n\n" if text else ""
-        tools = f"{extra}\n\n" if extra else ""
-        self.set_result(result_id, streamed + tools + described.markup())
+        streamed = f"{escape(prefix)}{escape(text)}" if text else ""
+        above = "\n\n".join(part for part in (streamed, extra) if part)
+        self.report_error(error, action=description, result_id=result_id, above=above)
 
     def reveal_obs_panel(self) -> None:
         """Expand this screen's observability pane and scroll it into view.
