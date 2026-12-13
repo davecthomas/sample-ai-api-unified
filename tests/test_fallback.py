@@ -1,4 +1,5 @@
-"""Model fallback (library 2.32): chain settings, route notes, and the demo — offline."""
+"""Model fallback and the retry policy: chain settings, route notes, the
+failover demo, and the retry policy menu. All offline."""
 
 import pytest
 
@@ -125,3 +126,29 @@ async def test_failover_demo_shows_serving_candidate(offline_env, monkeypatch):
     assert calls["config"] == {"model_check": {"mode": "off"}}
     assert "served by google-gemini:gemini-3.8-flash" in out
     assert "hashes pairs up to one root" in out
+
+
+async def test_retry_policy_selector_persists(offline_env, monkeypatch):
+    from sample_ai_api_unified import envfile
+
+    captured = {}
+
+    def fake_set(values):
+        captured.update(values)
+        for key, value in values.items():
+            monkeypatch.setenv(key, value)
+
+    monkeypatch.setattr(envfile, "set_env_values", fake_set)
+    async with SampleApp().run_test(size=(120, 44)) as pilot:
+        pilot.app.show_screen("providers")
+        await pilot.pause()
+        screen = pilot.app.query_one("ProvidersScreen")
+        # Default before any change.
+        assert "retry policy: default" in str(screen.query_one("#retry-line", Static).renderable)
+        await pilot.click("#retry")
+        await pilot.pause()
+        await pilot.press("down")  # move off "default (current)" to "none"
+        await pilot.press("enter")
+        await pilot.pause()
+        assert captured.get("COMPLETIONS_RETRY_POLICY") == "none"
+        assert "retry policy: none" in str(screen.query_one("#retry-line", Static).renderable)

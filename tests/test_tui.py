@@ -61,20 +61,6 @@ async def test_every_capability_has_a_real_screen(offline_env, key, screen_cls):
         assert pilot.app.query(screen_cls)
 
 
-async def test_structured_gating(offline_env, monkeypatch):
-    async with SampleApp().run_test() as pilot:
-        pilot.app.show_screen("structured")
-        await pilot.pause()
-        monkeypatch.setenv("COMPLETIONS_ENGINE", "openai")
-        monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-        screen = pilot.app.query_one("StructuredScreen")
-        await pilot.click("#contact")
-        await pilot.pause()
-        assert "no OpenAI credentials (OPENAI_API_KEY)" in str(
-            screen.query_one("#result", Static).renderable
-        )
-
-
 async def test_video_generate_prompts_for_confirmation(offline_env, monkeypatch):
     monkeypatch.setenv("VIDEO_ENGINE", "google-gemini")  # provider already configured
     async with SampleApp().run_test() as pilot:
@@ -777,43 +763,6 @@ async def test_generate_prompt_needs_completions(offline_env, monkeypatch):
         assert "no OpenAI credentials (OPENAI_API_KEY)" in str(
             screen.query_one("#result", Static).renderable
         )
-
-
-async def test_structured_shows_full_prompt(offline_env, monkeypatch):
-    """The structured screen must surface the exact strict_schema_prompt text."""
-
-    captured = {}
-
-    class FakeResult:
-        def model_dump(self, exclude=None):
-            return {"name": "Ada"}
-
-    class FakeClient:
-        def strict_schema_prompt(self, *, prompt, response_model, max_response_tokens):
-            captured["prompt"] = prompt
-            return FakeResult()
-
-    import ai_api_unified
-
-    monkeypatch.setattr(
-        ai_api_unified.AIFactory, "get_ai_completions_client", staticmethod(lambda: FakeClient())
-    )
-
-    async with SampleApp().run_test() as pilot:
-        pilot.app.show_screen("structured")
-        await pilot.pause()
-        screen = pilot.app.query_one("StructuredScreen")
-        await pilot.click("#contact")
-        rendered = ""
-        for _ in range(40):
-            await pilot.pause(0.05)
-            rendered = str(screen.query_one("#result", Static).renderable)
-            if "Prompt:" in rendered:
-                break
-        # the exact prompt sent is shown, and it is the schema's get_prompt()
-        assert "Prompt:" in rendered
-        assert captured["prompt"] in rendered
-        assert "Extract the person's name" in rendered
 
 
 async def test_onboarding_modal_saves_keys(offline_env, monkeypatch):

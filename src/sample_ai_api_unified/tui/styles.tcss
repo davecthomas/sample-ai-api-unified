@@ -117,6 +117,15 @@ DataTable {
     margin: 0 0 0 1;
 }
 
+/* The Structured screen's editable prompt and schema. */
+TextArea.structured-prompt {
+    height: 5;
+}
+
+TextArea.structured-schema {
+    height: 10;
+}
+
 /* The per-call options panel under a prompt. */
 .prompt-options {
     height: auto;

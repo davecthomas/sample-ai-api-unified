@@ -1,10 +1,9 @@
 """The lines under an answer that say how the library served it.
 
-``summary`` reads an ``AIPromptResult``: the engine and model that answered,
-a model pin or router tier, tokens, cost, a response-cache hit, how the
-thinking level was applied, guardrail flags, and any fallback the call took.
-The Completions, Structured, and Conversation screens show it under each
-answer.
+``summary`` reads the envelope that ``AIPromptResult``, ``AITurnResult``, and
+``AIStructuredOutputResult`` share: the engine and model that answered, a
+model pin or router tier, tokens, cost, a response-cache hit, how thinking and
+temperature were applied, guardrail flags, and any fallback the call took.
 """
 
 from __future__ import annotations
@@ -43,6 +42,18 @@ def _thinking(resolution: Any) -> str:
     return f"thinking {resolution.requested.value} applied as {applied}{reason}"
 
 
+def _temperature(resolution: Any) -> str:
+    """How a requested temperature was applied, or "" when none was asked for
+    or it applied as asked."""
+    if resolution is None or resolution.requested is None:
+        return ""
+    if resolution.applied == resolution.requested:
+        return ""
+    applied = "none" if resolution.applied is None else f"{resolution.applied:g}"
+    reason = f" ({resolution.reason})" if resolution.reason else ""
+    return f"temperature {resolution.requested:g} applied as {applied}{reason}"
+
+
 def _fallback(report: Any) -> str:
     """Which attempts failed before the one that answered, or ""."""
     if report is None:
@@ -64,24 +75,26 @@ def summary(result: Any) -> str:
         served.append(f"pinned to {result.model_pin}")
     if result.route_tier:
         served.append(f"router tier {result.route_tier} by {result.route_method}")
+    report = result.cost
     served.append(_tokens(result.usage))
-    served.append(_usd(result.total_usd))
+    served.append(_usd(report.total_usd if report else None))
     details = []
     if result.cache_hit:
         saved = f", saved {_usd(result.usd_saved)}" if result.usd_saved else ""
         details.append(f"response cache hit{saved}")
-    thinking = _thinking(result.thinking)
-    if thinking:
-        details.append(thinking)
+    # AIPromptResult has no temperature: send_prompt takes none.
+    for note in (_thinking(result.thinking), _temperature(getattr(result, "temperature", None))):
+        if note:
+            details.append(note)
     if result.guardrail_flags:
         details.append("guardrail flags: " + ", ".join(result.guardrail_flags))
-    if result.request_id:
-        details.append(f"request {result.request_id}")
+    if report is not None:
+        details.append(f"request {report.request_id}")
     text = "[dim]" + escape(" · ".join(served))
     if details:
         text += "\n" + escape(" · ".join(details))
     text += "[/dim]"
-    fallback = _fallback(result.cost)
+    fallback = _fallback(report)
     if fallback:
         text += f"\n[yellow]{escape(fallback)}[/yellow]"
     return text

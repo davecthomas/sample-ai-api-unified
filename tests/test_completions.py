@@ -308,7 +308,7 @@ def test_default_options_send_nothing_extra():
     kwargs = options.call_kwargs()
     assert kwargs["max_response_tokens"] is None and kwargs["model"] is None
     assert kwargs["other_params"].model_dump(exclude_defaults=True) == {}
-    assert options.labels() == [] and options.ignored_by_streaming() == []
+    assert options.labels() == [] and options.not_in_params() == []
 
 
 def test_options_label_what_is_set(tmp_path):
@@ -317,7 +317,7 @@ def test_options_label_what_is_set(tmp_path):
     options = PromptOptions(thinking="high", model_pin="openai:gpt-x", images=(Path(picture),))
     assert options.labels() == ["thinking high", "pinned to openai:gpt-x", "1 image"]
     assert options.params().included_mime_types == ["image/jpeg"]
-    assert options.ignored_by_streaming() == ["model pin"]
+    assert options.not_in_params() == ["model pin"]
 
 
 # ── results.summary ───────────────────────────────────────────────────

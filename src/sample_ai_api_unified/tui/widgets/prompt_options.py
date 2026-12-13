@@ -1,9 +1,11 @@
 """The per-call options panel: system prompt, limits, thinking, caches, a
-model pin, and attached images.
+model pin, and attached images. With ``turn=True``, for conversation and
+structured calls, it adds temperature and a switch that skips the fallback
+chain.
 
-It starts collapsed, and its title lists the options that are set. A screen
-reads them with ``options()``, which raises ValueError with a message for the
-user when a number does not parse.
+It starts collapsed, and its title lists the options in use. A screen reads
+them with ``options()``, which raises ValueError with a message for the user
+when a number does not parse.
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ from pathlib import Path
 from textual import on
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
-from textual.widgets import Button, Collapsible, Input, Label, Select, Static
+from textual.widgets import Button, Collapsible, Input, Label, Select, Static, Switch
 
 from ... import samples
 from ...prompt_options import (
@@ -48,9 +50,23 @@ def _number(text: str, what: str, kind: type) -> int | float | None:
     return value
 
 
+def _temperature(text: str) -> float | None:
+    text = text.strip()
+    if not text:
+        return None
+    try:
+        value = float(text)
+    except ValueError:
+        raise ValueError("Temperature must be a number.") from None
+    if not 0 <= value <= 2:
+        raise ValueError("Temperature must be from 0 to 2.")
+    return value
+
+
 class PromptOptionsPanel(Vertical):
-    def __init__(self) -> None:
+    def __init__(self, *, turn: bool = False) -> None:
         super().__init__(classes="prompt-options")
+        self._turn = turn
         self._images: list[Path] = []
 
     def compose(self) -> ComposeResult:
@@ -68,6 +84,12 @@ class PromptOptionsPanel(Vertical):
                 yield _select(PROMPT_CACHE_RETENTIONS, "no hint", "opt-prompt-cache")
                 yield Label("response cache")
                 yield _select(RESPONSE_CACHE_MODES, "configured", "opt-response-cache")
+            if self._turn:
+                with Horizontal(classes="form-row"):
+                    yield Label("temperature")
+                    yield Input(type="number", id="opt-temperature", classes="number")
+                    yield Label("no fallback")
+                    yield Switch(id="opt-no-fallback")
             yield Input(placeholder="Model pin for this call, as engine:model", id="opt-pin")
             with Horizontal(classes="actions"):
                 yield Button("Attach image…", id="opt-attach")
@@ -77,6 +99,12 @@ class PromptOptionsPanel(Vertical):
     # ── reading ──────────────────────────────────────────────────────
 
     def options(self) -> PromptOptions:
+        turn = {}
+        if self._turn:
+            turn = {
+                "temperature": _temperature(self.query_one("#opt-temperature", Input).value),
+                "no_fallback": self.query_one("#opt-no-fallback", Switch).value,
+            }
         return PromptOptions(
             system_prompt=self.query_one("#opt-system", Input).value.strip(),
             max_response_tokens=_number(
@@ -90,6 +118,7 @@ class PromptOptionsPanel(Vertical):
             response_cache=_chosen(self.query_one("#opt-response-cache", Select)),
             model_pin=self.query_one("#opt-pin", Input).value.strip(),
             images=tuple(self._images),
+            **turn,
         )
 
     # ── filling ──────────────────────────────────────────────────────
@@ -113,6 +142,7 @@ class PromptOptionsPanel(Vertical):
 
     @on(Input.Changed)
     @on(Select.Changed)
+    @on(Switch.Changed)
     def _changed(self) -> None:
         self._refresh()
 
