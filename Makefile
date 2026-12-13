@@ -9,7 +9,7 @@
 
 LOCAL_LIB ?= ../ai_api_unified
 # The oldest release with every capability the app uses (built-in tools).
-MIN_LIB ?= 4.15.0
+MIN_LIB ?= 4.16.0
 EXTRAS ?= openai,openai_speech,google_gemini,bedrock,bedrock_speech,anthropic,azure_tts,elevenlabs,typesafe,video_frames,similarity_score,middleware-pii-redaction
 POETRY ?= poetry
 # botocore reads an `aws login` profile (AWS_PROFILE) only with its CRT extra,

@@ -227,9 +227,6 @@ class CompletionsScreen(CapabilityScreen):
             return client.send_prompt_streaming(prompt, other_params=params)
 
         description = f"Streaming via {state.current_engine(CAPABILITY)}"
-        if options.builtin_tools:
-            # With built-in tools, some engines send the whole answer at once.
-            description += " (with built-in tools the answer can arrive in one piece)"
 
         def tools(stream: Any) -> str:
             # The stream reports its tools after the last piece, and also

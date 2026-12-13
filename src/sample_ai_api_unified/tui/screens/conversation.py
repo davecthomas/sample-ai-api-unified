@@ -1,10 +1,12 @@
-"""Conversation screen: multi-turn chat, a tool-use loop, and async.
+"""Conversation screen: multi-turn chat, streaming, a tool-use loop, and async.
 
 ``send_conversation`` sends one turn and returns an ``AITurnResult``: text,
 tool calls, a finish reason, usage, and the envelope ``results.summary``
 reads. The caller owns the history: ``extend_messages_with_turn`` appends a
 turn, and ``build_tool_result_message`` answers a tool call.
 ``asend_conversation`` is the async twin, awaited on Textual's event loop.
+``send_conversation_streaming`` sends the same turn and yields its text as the
+model writes it, then one last event carrying the finished ``AITurnResult``.
 
 Chat turns and the tool-use demo take the options panel, built-in tools
 included. Two kinds of turn wait for the user:
@@ -27,7 +29,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 from functools import partial
-from typing import Any
+from typing import Any, Literal
 
 from rich.markup import escape
 from textual import on
@@ -52,6 +54,10 @@ SAMPLE_MESSAGE = "In two sentences, what is a Merkle tree and why is it useful?"
 TOOL_DEMO_MESSAGE = "Summarize the status of ticket VL-123 in one sentence."
 MAX_TOOL_ITERATIONS = 4
 MAX_RESPONSE_TOKENS = 1024
+
+# How a chat turn is sent: send_conversation, asend_conversation,
+# send_conversation_streaming, or send_conversation with a single attempt.
+TurnMode = Literal["send", "async", "stream", "fail-fast"]
 
 # "Fail fast" turn: a per-call deadline plus the per-call retry override
 # provider_options is the engine-specific escape hatch and
@@ -96,6 +102,17 @@ class _Pending:
     approvals: list[Any] = field(default_factory=list)
 
 
+@dataclass
+class _Streamed:
+    """What a streamed turn has shown so far."""
+
+    #: The new message, or None when the turn answers a waiting one.
+    you: str | None
+    #: The model's reasoning, on engines that stream it.
+    thinking: str = ""
+    text: str = ""
+
+
 def _tool_result(client, messages: list, tool_call_id: str, result: Any, **kwargs) -> dict:
     """A tool result message for ``messages``."""
     from ai_api_unified import AiFallbackCompletions
@@ -119,9 +136,10 @@ def _usage(turn) -> str:
 
 
 class ConversationScreen(CapabilityScreen):
-    title_text = "Conversation (chat / tools / async)"
+    title_text = "Conversation (chat / stream / tools / async)"
     subtitle_text = (
-        "Multi-turn chat via send_conversation, a caller-owned tool loop, and an async turn."
+        "Multi-turn chat via send_conversation, a streamed turn, a caller-owned tool loop, "
+        "and an async turn."
     )
     capability = CAPABILITY
 
@@ -143,6 +161,7 @@ class ConversationScreen(CapabilityScreen):
         yield PromptOptionsPanel(turn=True, builtin_tools=True)
         with Horizontal(classes="actions"):
             yield Button("Send turn", variant="primary", id="send")
+            yield Button("Stream turn", id="stream")
             yield Button("Async turn", id="async")
             yield Button("Fail-fast turn", id="failfast")
         pending = Horizontal(
@@ -206,15 +225,29 @@ class ConversationScreen(CapabilityScreen):
             )
         return None
 
-    def _render_transcript(self, turn, note: str = "", saved: dict | None = None) -> str:
+    def _history(self, extra: tuple = ()) -> str:
+        """The transcript, then ``extra`` lines not yet in it, as markup."""
         lines = []
-        for role, text in self._transcript:
+        for role, text in [*self._transcript, *extra]:
             if role == "note":
                 lines.append(f"[dim]{escape(text)}[/dim]")
                 continue
             label = "You" if role == "you" else "Assistant"
             lines.append(f"[b]{label}:[/b] {escape(text)}")
-        body = "\n\n".join(lines)
+        return "\n\n".join(lines)
+
+    def _render_streamed(self, streamed: _Streamed, *, cursor: bool) -> str:
+        """A streamed turn so far: the history, the new message, any reasoning
+        the engine streams, and the answer text."""
+        extra = [("you", streamed.you)] if streamed.you else []
+        body = self._history(tuple(extra))
+        if streamed.thinking:
+            body += f"\n\n[dim]Thinking: {escape(streamed.thinking)}[/dim]"
+        body += f"\n\n[b]Assistant:[/b] {escape(streamed.text)}"
+        return body + (" [dim]▌[/dim]" if cursor else "")
+
+    def _render_transcript(self, turn, note: str = "", saved: dict | None = None) -> str:
+        body = self._history()
         body += f"\n\n[dim]finish {escape(_finish(turn.finish_reason))}"
         if note:
             body += f" · {escape(note)}"
@@ -269,40 +302,37 @@ class ConversationScreen(CapabilityScreen):
 
     @on(Button.Pressed, "#send")
     def _on_send(self) -> None:
-        self._start_turn(use_async=False)
+        self._start_turn("send")
 
     @on(Input.Submitted, "#message")
     def _on_submit(self) -> None:
-        self._start_turn(use_async=False)
+        self._start_turn("send")
+
+    @on(Button.Pressed, "#stream")
+    def _on_stream(self) -> None:
+        self._start_turn("stream")
 
     @on(Button.Pressed, "#async")
     def _on_async(self) -> None:
-        self._start_turn(use_async=True)
+        self._start_turn("async")
 
     @on(Button.Pressed, "#failfast")
     def _on_failfast(self) -> None:
-        self._start_turn(use_async=False, fail_fast=True)
+        self._start_turn("fail-fast")
 
     @on(Button.Pressed, "#continue")
     def _on_continue(self) -> None:
-        self._start_turn(use_async=False, resume=True)
+        self._start_turn("send", resume=True)
 
     @on(Button.Pressed, "#approve")
     def _on_approve(self) -> None:
-        self._start_turn(use_async=False, resume=True, approve=True)
+        self._start_turn("send", resume=True, approve=True)
 
     @on(Button.Pressed, "#deny")
     def _on_deny(self) -> None:
-        self._start_turn(use_async=False, resume=True, approve=False)
+        self._start_turn("send", resume=True, approve=False)
 
-    def _start_turn(
-        self,
-        *,
-        use_async: bool,
-        fail_fast: bool = False,
-        resume: bool = False,
-        approve: bool = False,
-    ) -> None:
+    def _start_turn(self, how: TurnMode, *, resume: bool = False, approve: bool = False) -> None:
         """Send a turn. ``resume`` answers the turn that waits instead of
         sending a new message: ``approve`` is the answer to an MCP request."""
         message = self.query_one("#message", Input).value
@@ -321,7 +351,7 @@ class ConversationScreen(CapabilityScreen):
         self.set_result("result", "[dim]Sending turn…[/dim]")
         pending = self._pending if resume else None
         self.run_worker(
-            self._turn_worker(message, options, use_async, fail_fast, pending, approve),
+            self._turn_worker(message, options, how, pending, approve),
             exclusive=False,
             exit_on_error=False,
         )
@@ -330,23 +360,23 @@ class ConversationScreen(CapabilityScreen):
         self,
         message: str,
         options: PromptOptions,
-        use_async: bool,
-        fail_fast: bool,
+        how: TurnMode,
         pending: _Pending | None,
         approve: bool,
     ) -> None:
         from ai_api_unified import RETRY_POLICY_NONE, AIFactory
 
+        streamed: _Streamed | None = None
         try:
             # Building a client can check the model over the network.
             client = await asyncio.to_thread(AIFactory.get_ai_completions_client)
-            gate = self._engine_gate(client, need_async=use_async)
+            gate = self._engine_gate(client, need_async=how == "async")
             if gate:
                 self.set_result("result", f"[yellow]{gate}[/yellow]")
                 return
             kwargs = {"max_response_tokens": MAX_RESPONSE_TOKENS, **options.turn_kwargs()}
             note = ""
-            if fail_fast:
+            if how == "fail-fast":
                 # A per-call deadline and the reserved retry_policy option give
                 # this call a single attempt; COMPLETIONS_RETRY_POLICY is untouched.
                 kwargs["request_timeout_seconds"] = FAIL_FAST_TIMEOUT_SECONDS
@@ -355,11 +385,14 @@ class ConversationScreen(CapabilityScreen):
                     client.PROVIDER_OPTION_RETRY_POLICY: RETRY_POLICY_NONE,
                 }
                 note = f"one attempt, {FAIL_FAST_TIMEOUT_SECONDS:g}s timeout"
-            elif use_async:
+            elif how == "async":
                 note = "awaited via asend_conversation"
+            elif how == "stream":
+                note = "streamed via send_conversation_streaming"
             system_prompt = options.system_prompt or SYSTEM_PROMPT
             # Work on a copy, so a failed turn leaves the history as it was.
             messages = list(self._messages)
+            images = f" (+{len(options.images)} image)" if options.images else ""
             if pending is None:
                 messages.append(options.user_message(message))
             else:
@@ -373,8 +406,13 @@ class ConversationScreen(CapabilityScreen):
                     # OpenAI approves only {"approve": true}.
                     answer = _tool_result(client, messages, call.id, {"approve": approve})
                     messages.append(answer)
-            if use_async:
+            if how == "async":
                 turn = await client.asend_conversation(system_prompt, messages, **kwargs)
+            elif how == "stream":
+                streamed = _Streamed(you=message + images if pending is None else None)
+                turn = await asyncio.to_thread(
+                    self._stream_turn, client, system_prompt, messages, kwargs, streamed
+                )
             else:
                 turn = await asyncio.to_thread(
                     partial(client.send_conversation, system_prompt, messages, **kwargs)
@@ -382,7 +420,6 @@ class ConversationScreen(CapabilityScreen):
             client.extend_messages_with_turn(messages, turn)
             self._messages = messages
             if pending is None:
-                images = f" (+{len(options.images)} image)" if options.images else ""
                 self._transcript.append(("you", message + images))
                 self.query_one("#message", Input).value = ""
             elif pending.approvals:
@@ -399,9 +436,33 @@ class ConversationScreen(CapabilityScreen):
             self._show_pending()
             self.set_result("result", self._render_transcript(turn, note=note, saved=saved))
         except Exception as error:  # noqa: BLE001 - the error boundary for the turn
-            self.report_error(error, action="The conversation turn")
+            # A stream can fail after some text: keep that text above the error.
+            above = (
+                self._render_streamed(streamed, cursor=False)
+                if streamed and (streamed.text or streamed.thinking)
+                else ""
+            )
+            self.report_error(error, action="The conversation turn", above=above)
         finally:
             self._busy = False
+
+    def _stream_turn(
+        self, client, system_prompt: str, messages: list, kwargs: dict, streamed: _Streamed
+    ) -> Any:
+        """Send a turn with ``send_conversation_streaming`` on a worker thread,
+        showing its text as it arrives, and return the finished turn. Tool calls
+        arrive whole on the last event's ``turn``."""
+        turn = None
+        for event in client.send_conversation_streaming(system_prompt, messages, **kwargs):
+            if event.turn is not None:
+                turn = event.turn
+                continue
+            streamed.thinking += event.thinking or ""
+            streamed.text += event.text or ""
+            self.app.call_from_thread(
+                self.set_result, "result", self._render_streamed(streamed, cursor=True)
+            )
+        return turn
 
     # ── tool-use demo (self-contained loop, own message list) ────────
 
