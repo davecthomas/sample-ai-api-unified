@@ -263,13 +263,14 @@ async def test_capability_error_reads_as_a_capability_note(offline_env, monkeypa
 
 
 async def test_conversation_gates_on_completions(offline_env, monkeypatch):
-    monkeypatch.delenv("COMPLETIONS_ENGINE", raising=False)
+    monkeypatch.setenv("COMPLETIONS_ENGINE", "openai")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     async with SampleApp().run_test(size=(120, 44)) as pilot:
         screen = await _open(pilot)
         screen.query_one("#message", Input).value = "hi"
         await pilot.click("#send")
         await pilot.pause()
-        assert "not configured" in _rendered(screen)
+        assert "openai: no OpenAI credentials (OPENAI_API_KEY)" in _rendered(screen)
 
 
 async def test_reset_clears_history(offline_env, install_client):

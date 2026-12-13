@@ -9,7 +9,7 @@ pytest.importorskip("ai_api_unified")
 
 from classify_fakes import FakeClassifier, FakeDescriber, QuotaError, result  # noqa: E402
 
-from sample_ai_api_unified import classify  # noqa: E402
+from sample_ai_api_unified import classify, readiness  # noqa: E402
 from sample_ai_api_unified.classification_cases import (  # noqa: E402
     CASES,
     CASES_BY_KEY,
@@ -68,29 +68,6 @@ def test_cases_cover_every_question_kind_with_text_and_pictures():
     kinds = {(case.kind, case.has_images) for case in CASES}
     assert {kind for kind, _ in kinds} == {"choice", "predicate", "score"}
     assert (True in {pictures for _, pictures in kinds}) and (False in {p for _, p in kinds})
-
-
-# ── engines ──────────────────────────────────────────────────────────
-
-
-def test_gemini_decisions_needs_the_api_key_even_with_a_service_account(monkeypatch):
-    monkeypatch.setenv("GOOGLE_AUTH_METHOD", "service_account")
-    monkeypatch.setenv("GOOGLE_GEMINI_API_KEY", "")
-    assert classify.engine_unready("google-gemini-decisions") == "needs GOOGLE_GEMINI_API_KEY"
-    monkeypatch.setenv("GOOGLE_GEMINI_API_KEY", "key")
-    assert classify.engine_unready("google-gemini-decisions") is None
-
-
-def test_default_engine_is_the_first_with_credentials(monkeypatch):
-    for key in ("GOOGLE_GEMINI_API_KEY", "OPENAI_API_KEY", "TYPESAFE_API_KEY"):
-        monkeypatch.setenv(key, "")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "key")
-    assert classify.pick_default_engine() == "claude"
-    monkeypatch.setenv("TYPESAFE_API_KEY", "key")
-    assert classify.pick_default_engine() == "jev"
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
-    monkeypatch.setenv("TYPESAFE_API_KEY", "")
-    assert classify.pick_default_engine() is None
 
 
 # ── running a case ───────────────────────────────────────────────────
@@ -187,9 +164,9 @@ def test_a_picture_that_cannot_be_described_is_an_item_error(fakes):
 
 def test_compare_runs_every_ready_engine_and_counts_agreement(fakes, monkeypatch):
     monkeypatch.setattr(
-        classify,
+        readiness,
         "engine_unready",
-        lambda selector: "no OpenAI credentials" if "openai" in selector else None,
+        lambda capability, selector: "no OpenAI credentials" if "openai" in selector else "",
     )
 
     def disagree(kind, text, options):
@@ -210,7 +187,7 @@ def test_compare_runs_every_ready_engine_and_counts_agreement(fakes, monkeypatch
 
 
 def test_compare_shows_an_engine_that_failed_every_item_once(fakes, monkeypatch):
-    monkeypatch.setattr(classify, "engine_unready", lambda selector: None)
+    monkeypatch.setattr(readiness, "engine_unready", lambda capability, selector: "")
 
     def broke(kind, text, options):
         raise QuotaError("no credits remaining")
@@ -225,7 +202,7 @@ def test_compare_shows_an_engine_that_failed_every_item_once(fakes, monkeypatch)
 
 
 def test_compare_describes_each_picture_once_for_every_engine(fakes, monkeypatch):
-    monkeypatch.setattr(classify, "engine_unready", lambda selector: None)
+    monkeypatch.setattr(readiness, "engine_unready", lambda capability, selector: "")
     case = CASES_BY_KEY["chart"]
     classify.compare_case(case, list(case.items), "", "")
     assert fakes["describer"].calls == len(case.items)

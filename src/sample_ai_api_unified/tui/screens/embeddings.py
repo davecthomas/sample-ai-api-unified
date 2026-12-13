@@ -7,7 +7,7 @@ import os
 from textual import on
 from textual.app import ComposeResult
 from textual.containers import Horizontal
-from textual.widgets import Button, Input, Static
+from textual.widgets import Button, Input
 
 from ... import catalog, samples, state
 from ..modals import ChoiceModal
@@ -20,9 +20,9 @@ MULTIMODAL_MODEL = "gemini-embedding-2"
 class EmbeddingsScreen(CapabilityScreen):
     title_text = "Embeddings"
     subtitle_text = "Embed, batch, rank generated sentences by similarity, or compare two texts."
+    capability = CAPABILITY
 
     def compose_body(self) -> ComposeResult:
-        yield Static("", classes="field-label", id="engine-line")
         yield Input(placeholder="A phrase, e.g. dogs like to sniff things…", id="text")
         with Horizontal(classes="actions"):
             yield Button("Embed", variant="primary", id="embed")
@@ -34,22 +34,10 @@ class EmbeddingsScreen(CapabilityScreen):
             yield Button("Multimodal", id="multimodal")
             yield Button("Capabilities", id="caps")
 
-    def on_mount(self) -> None:
-        engine = state.current_engine(CAPABILITY) or "unset"
-        model = state.current_model(CAPABILITY) or "provider default"
-        self.query_one("#engine-line", Static).update(f"engine: {engine}   model: {model}")
-
-    def _ready(self) -> bool:
-        if self.app.ensure_capability_ready(CAPABILITY):  # type: ignore[attr-defined]
-            return True
-        self.set_result("result", "[yellow]Engine not configured.[/yellow]")
-        return False
-
     def _embed(self, text: str) -> None:
-        if not text.strip():
-            self.set_result("result", "[yellow]Enter text first.[/yellow]")
+        if self.require_text(text, "text") is None:
             return
-        if not self._ready():
+        if not self.require_ready():
             return
 
         def call() -> str:
@@ -63,7 +51,6 @@ class EmbeddingsScreen(CapabilityScreen):
 
         self.run_blocking(
             call,
-            on_success=lambda text: self.set_result("result", text),
             description=f"Embedding via {state.current_engine(CAPABILITY)}",
         )
 
@@ -88,20 +75,12 @@ class EmbeddingsScreen(CapabilityScreen):
 
     @on(Button.Pressed, "#related")
     def _on_related(self) -> None:
-        seed = self.query_one("#text", Input).value.strip()
-        if not seed:
-            self.set_result("result", "[yellow]Enter a phrase first.[/yellow]")
+        seed = self.require_text(self.query_one("#text", Input).value, "a phrase")
+        if seed is None:
             return
         # Generation uses the completions engine; ranking uses the embeddings
         # engine. Both must be configured.
-        if not self.app.ensure_capability_ready("completions"):  # type: ignore[attr-defined]
-            self.set_result(
-                "result",
-                "[yellow]Completions engine not configured "
-                "(needed to generate related sentences).[/yellow]",
-            )
-            return
-        if not self._ready():
+        if not self.require_ready("completions") or not self.require_ready():
             return
 
         def call() -> str:
@@ -136,13 +115,12 @@ class EmbeddingsScreen(CapabilityScreen):
 
         self.run_blocking(
             call,
-            on_success=lambda text: self.set_result("result", text),
             description="Generating related sentences and ranking by similarity",
         )
 
     @on(Button.Pressed, "#batch")
     def _on_batch(self) -> None:
-        if not self._ready():
+        if not self.require_ready():
             return
 
         def call() -> str:
@@ -158,13 +136,12 @@ class EmbeddingsScreen(CapabilityScreen):
 
         self.run_blocking(
             call,
-            on_success=lambda text: self.set_result("result", text),
             description="Batch embeddings",
         )
 
     @on(Button.Pressed, "#similarity")
     def _on_similarity(self) -> None:
-        if not self._ready():
+        if not self.require_ready():
             return
         text_a, text_b = samples.SIMILARITY_PAIRS[0]
 
@@ -180,13 +157,12 @@ class EmbeddingsScreen(CapabilityScreen):
 
         self.run_blocking(
             call,
-            on_success=lambda text: self.set_result("result", text),
             description="Embedding two texts for similarity",
         )
 
     @on(Button.Pressed, "#caps")
     def _on_caps(self) -> None:
-        if not self._ready():
+        if not self.require_ready():
             return
 
         def call() -> str:
@@ -203,7 +179,6 @@ class EmbeddingsScreen(CapabilityScreen):
 
         self.run_blocking(
             call,
-            on_success=lambda text: self.set_result("result", text),
             description="Reading model capabilities",
         )
 
@@ -288,7 +263,6 @@ class EmbeddingsScreen(CapabilityScreen):
 
             self.run_blocking(
                 call,
-                on_success=lambda text: self.set_result("result", text),
                 description="Multimodal embedding (image + caption)",
             )
 

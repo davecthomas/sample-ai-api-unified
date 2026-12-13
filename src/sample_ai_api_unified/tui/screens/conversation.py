@@ -22,7 +22,7 @@ from rich.markup import escape
 from textual import on
 from textual.app import ComposeResult
 from textual.containers import Horizontal
-from textual.widgets import Button, Input, Static
+from textual.widgets import Button, Input
 
 from ... import fallback, state
 from .base import CapabilityScreen
@@ -87,6 +87,7 @@ class ConversationScreen(CapabilityScreen):
     subtitle_text = (
         "Multi-turn chat via send_conversation, a caller-owned tool loop, and an async turn."
     )
+    capability = CAPABILITY
 
     def __init__(self) -> None:
         super().__init__()
@@ -100,7 +101,6 @@ class ConversationScreen(CapabilityScreen):
         self._busy = False
 
     def compose_body(self) -> ComposeResult:
-        yield Static("", classes="field-label", id="engine-line")
         yield Input(placeholder="Your message…", id="message")
         with Horizontal(classes="actions"):
             yield Button("Send turn", variant="primary", id="send")
@@ -112,17 +112,7 @@ class ConversationScreen(CapabilityScreen):
             yield Button("Sample", id="sample")
             yield Button("Reset", id="reset")
 
-    def on_mount(self) -> None:
-        engine = state.current_engine(CAPABILITY) or "unset"
-        self.query_one("#engine-line", Static).update(f"engine: {engine}  (send_conversation)")
-
     # ── gating helpers ───────────────────────────────────────────────
-
-    def _ready(self) -> bool:
-        if self.app.ensure_capability_ready(CAPABILITY):  # type: ignore[attr-defined]
-            return True
-        self.set_result("result", "[yellow]Completions engine not configured.[/yellow]")
-        return False
 
     def _pii_blocked(self) -> bool:
         """send_conversation raises while PII redaction is on (replayed turn
@@ -143,7 +133,7 @@ class ConversationScreen(CapabilityScreen):
         """Shared entry gate for every action: completions ready, not mid-turn,
         PII off. Engine capability (tool use / async) is checked in the worker,
         where the client is built."""
-        if not self._ready():
+        if not self.require_ready():
             return False
         if self._busy:
             self.set_result("result", "[yellow]A turn is already running.[/yellow]")
@@ -223,8 +213,7 @@ class ConversationScreen(CapabilityScreen):
 
     def _start_turn(self, *, use_async: bool, fail_fast: bool = False) -> None:
         message = self.query_one("#message", Input).value
-        if not message.strip():
-            self.set_result("result", "[yellow]Type a message first.[/yellow]")
+        if self.require_text(message, "a message") is None:
             return
         if not self._can_start():
             return

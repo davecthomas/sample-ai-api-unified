@@ -33,6 +33,7 @@ def _select(options: tuple[str, ...], value: str, widget_id: str) -> Select:
 class MiddlewareScreen(CapabilityScreen):
     title_text = "Middleware"
     subtitle_text = "Changes apply immediately. Run the demos below."
+    capability = CAPABILITY
 
     # Widgets fire Changed events during initial mount; only persist real user
     # edits, enabled once after the first refresh.
@@ -191,8 +192,7 @@ class MiddlewareScreen(CapabilityScreen):
 
     @on(Button.Pressed, "#obs-demo")
     def _on_obs_demo(self) -> None:
-        if not self.app.ensure_capability_ready(CAPABILITY):  # type: ignore[attr-defined]
-            self.set_result("result", "[yellow]Completions engine not configured.[/yellow]")
+        if not self.require_ready():
             return
         # Make sure observability is on so the call emits events.
         profile = mp.read_profile()

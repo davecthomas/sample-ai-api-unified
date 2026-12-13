@@ -6,7 +6,7 @@ from rich.markup import escape
 from textual import on
 from textual.app import ComposeResult
 from textual.containers import Horizontal
-from textual.widgets import Button, Input, Static
+from textual.widgets import Button, Input
 
 from ... import audio, samples, state
 from ...voice_util import audio_format_for, voice_client
@@ -19,6 +19,7 @@ CAPABILITY = "voice"
 class VoiceScreen(CapabilityScreen):
     title_text = "Voice (TTS / STT)"
     subtitle_text = "Synthesize speech through your speakers; STT transcribes it back."
+    capability = CAPABILITY
 
     # A fresh client is created per call, so the picked voice is remembered here
     # and re-applied to each client.
@@ -31,7 +32,6 @@ class VoiceScreen(CapabilityScreen):
         return client
 
     def compose_body(self) -> ComposeResult:
-        yield Static("", classes="field-label", id="engine-line")
         yield Input(placeholder="Text to speak…", id="text")
         with Horizontal(classes="actions"):
             yield Button("Speak", variant="primary", id="speak")
@@ -41,21 +41,10 @@ class VoiceScreen(CapabilityScreen):
             yield Button("Pick voice", id="voice")
             yield Button("STT roundtrip", id="stt")
 
-    def on_mount(self) -> None:
-        engine = state.current_engine(CAPABILITY) or "unset"
-        self.query_one("#engine-line", Static).update(f"engine: {engine}")
-
-    def _ready(self) -> bool:
-        if self.app.ensure_capability_ready(CAPABILITY):  # type: ignore[attr-defined]
-            return True
-        self.set_result("result", "[yellow]Engine not configured.[/yellow]")
-        return False
-
     def _speak(self, text: str) -> None:
-        if not text.strip():
-            self.set_result("result", "[yellow]Enter text first.[/yellow]")
+        if self.require_text(text, "text") is None:
             return
-        if not self._ready():
+        if not self.require_ready():
             return
         engine = state.current_engine(CAPABILITY)
 
@@ -76,7 +65,6 @@ class VoiceScreen(CapabilityScreen):
 
         self.run_blocking(
             call,
-            on_success=lambda text: self.set_result("result", text),
             description=f"TTS via {engine}",
         )
 
@@ -109,7 +97,7 @@ class VoiceScreen(CapabilityScreen):
 
     @on(Button.Pressed, "#voice")
     def _on_pick_voice(self) -> None:
-        if not self._ready():
+        if not self.require_ready():
             return
 
         def collect() -> list:
@@ -137,7 +125,7 @@ class VoiceScreen(CapabilityScreen):
 
     @on(Button.Pressed, "#stt")
     def _on_stt(self) -> None:
-        if not self._ready():
+        if not self.require_ready():
             return
         original = samples.TTS_SAMPLES[0]
         engine = state.current_engine(CAPABILITY)
@@ -155,6 +143,5 @@ class VoiceScreen(CapabilityScreen):
 
         self.run_blocking(
             call,
-            on_success=lambda text: self.set_result("result", text),
             description=f"STT roundtrip via {engine}",
         )

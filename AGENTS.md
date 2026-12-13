@@ -16,7 +16,13 @@ It is a demo and a manual test bed for the library, not a library itself.
 
 ## Layout
 
-- `src/sample_ai_api_unified/tui/screens/` — one screen per capability
+- `src/sample_ai_api_unified/tui/screens/` — one screen per capability. Each
+  subclasses `CapabilityScreen` (`base.py`) and sets `capability`, which gives
+  it the engine bar (`tui/widgets/engine_bar.py`): the engine, the model, and
+  pickers for both, including a custom model id. Before a call a screen checks
+  `require_text` for its input and `require_ready` for the engine
+- `src/sample_ai_api_unified/readiness.py` — whether an engine can run here
+  (Python version, credentials) and the sentence that tells the user why not
 - `src/sample_ai_api_unified/catalog.py` — engines and models offered in the
   menus; `tests/test_catalog_registry_sync.py` keeps it in sync with the library
 - `src/sample_ai_api_unified/state.py`, `envfile.py` — runtime engine/model
