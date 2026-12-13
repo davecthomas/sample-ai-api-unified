@@ -478,7 +478,7 @@ CAPABILITIES: dict[str, Capability] = {
             Engine(
                 "openai",
                 "openai",
-                note="TTS models tts-1-hd / tts-1 / gpt-4o-mini-tts; STT whisper-1",
+                note="Speaks with gpt-realtime-2.1-mini or gpt-realtime-2.1; transcribes with gpt-transcribe",
             ),
             Engine(
                 "google",

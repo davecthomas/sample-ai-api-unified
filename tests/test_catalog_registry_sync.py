@@ -73,13 +73,16 @@ def test_openai_completions_models_match_pricing_registry():
     module = pytest.importorskip("ai_api_unified.completions.ai_openai_completions")
     from ai_api_unified.pricing.pricing_registry import DICT_MODEL_INFO
 
-    # gpt-realtime-* models are speech-to-speech, priced from library 4.7.0.
+    # Priced OpenAI models that are not chat models: images, video,
+    # embeddings, speech-to-speech, text-to-speech, and classifiers.
     not_chat = (
         "gpt-image",
         "dall-e",
         "sora",
         "text-embedding",
         "gpt-realtime",
+        "tts-",
+        "gpt-4o-mini-tts",
         "decisions/",
     )
     live = {
