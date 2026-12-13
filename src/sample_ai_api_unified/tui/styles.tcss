@@ -136,6 +136,45 @@ TextArea.structured-schema {
     margin: 0 2 0 0;
 }
 
+/* The built-in tools picker inside the options panel: a row per tool, and
+   its settings indented under it once it is on. */
+.builtin-tools, #builtin-list, .builtin-tool, .builtin-head, .builtin-settings {
+    height: auto;
+}
+
+.builtin-head > Switch {
+    margin: 0 1 0 0;
+}
+
+.builtin-head > .builtin-name {
+    width: 18;
+    padding: 1 1 0 0;
+}
+
+.builtin-head > .builtin-description {
+    width: 1fr;
+    padding: 1 0 0 0;
+    color: $text-muted;
+}
+
+.builtin-settings {
+    padding: 0 0 0 6;
+}
+
+.builtin-settings .form-row > Label {
+    width: 26;
+}
+
+.builtin-settings Input {
+    width: 1fr;
+}
+
+/* The Providers screen's built-in tool lists. */
+Input.patterns {
+    width: 1fr;
+    margin: 0 2 0 0;
+}
+
 .actions {
     height: auto;
     padding: 1 0 0 0;

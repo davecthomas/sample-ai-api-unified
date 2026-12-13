@@ -22,7 +22,10 @@ dist/
 generated_images/
 generated_videos/
 generated_frames/
+generated_files/
 logs/
 config/middleware.yaml
 .DS_Store
 *.json
+# The example built-in tool lists; models.json itself stays local, like .env.
+!models_example.json

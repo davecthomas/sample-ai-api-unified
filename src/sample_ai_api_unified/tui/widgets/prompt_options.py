@@ -1,11 +1,12 @@
 """The per-call options panel: system prompt, limits, thinking, caches, a
 model pin, and attached images. With ``turn=True``, for conversation and
 structured calls, it adds temperature and a switch that skips the fallback
-chain.
+chain. With ``builtin_tools=True`` it adds the built-in tools picker, which
+checks the model's tools when the panel opens.
 
 It starts collapsed, and its title lists the options in use. A screen reads
 them with ``options()``, which raises ValueError with a message for the user
-when a number does not parse.
+when a value does not parse or a built-in tool lacks a required setting.
 """
 
 from __future__ import annotations
@@ -23,8 +24,11 @@ from ...prompt_options import (
     RESPONSE_CACHE_MODES,
     THINKING_LEVELS,
     PromptOptions,
+    parse_positive,
+    parse_temperature,
 )
 from ..modals import ChoiceModal, TextModal
+from .builtin_tools import BuiltinToolsPicker
 
 OTHER_FILE = "\x00other"
 
@@ -37,36 +41,11 @@ def _chosen(select: Select) -> str:
     return select.value if isinstance(select.value, str) else ""
 
 
-def _number(text: str, what: str, kind: type) -> int | float | None:
-    text = text.strip()
-    if not text:
-        return None
-    try:
-        value = kind(text)
-    except ValueError:
-        raise ValueError(f"{what} must be a number.") from None
-    if value <= 0:
-        raise ValueError(f"{what} must be more than 0.")
-    return value
-
-
-def _temperature(text: str) -> float | None:
-    text = text.strip()
-    if not text:
-        return None
-    try:
-        value = float(text)
-    except ValueError:
-        raise ValueError("Temperature must be a number.") from None
-    if not 0 <= value <= 2:
-        raise ValueError("Temperature must be from 0 to 2.")
-    return value
-
-
 class PromptOptionsPanel(Vertical):
-    def __init__(self, *, turn: bool = False) -> None:
+    def __init__(self, *, turn: bool = False, builtin_tools: bool = False) -> None:
         super().__init__(classes="prompt-options")
         self._turn = turn
+        self._builtin_tools = builtin_tools
         self._images: list[Path] = []
 
     def compose(self) -> ComposeResult:
@@ -90,6 +69,8 @@ class PromptOptionsPanel(Vertical):
                     yield Input(type="number", id="opt-temperature", classes="number")
                     yield Label("no fallback")
                     yield Switch(id="opt-no-fallback")
+            if self._builtin_tools:
+                yield BuiltinToolsPicker()
             yield Input(placeholder="Model pin for this call, as engine:model", id="opt-pin")
             with Horizontal(classes="actions"):
                 yield Button("Attach image…", id="opt-attach")
@@ -98,19 +79,23 @@ class PromptOptionsPanel(Vertical):
 
     # ── reading ──────────────────────────────────────────────────────
 
-    def options(self) -> PromptOptions:
-        turn = {}
+    def options(self, *, own_tools: bool = False) -> PromptOptions:
+        """The options set. ``own_tools`` is for a call that also offers the
+        app's own tools, which some built-in tools cannot share a turn with."""
+        extra = {}
         if self._turn:
-            turn = {
-                "temperature": _temperature(self.query_one("#opt-temperature", Input).value),
+            extra = {
+                "temperature": parse_temperature(self.query_one("#opt-temperature", Input).value),
                 "no_fallback": self.query_one("#opt-no-fallback", Switch).value,
             }
+        if self._builtin_tools:
+            extra.update(self.query_one(BuiltinToolsPicker).selection(own_tools=own_tools))
         return PromptOptions(
             system_prompt=self.query_one("#opt-system", Input).value.strip(),
-            max_response_tokens=_number(
+            max_response_tokens=parse_positive(
                 self.query_one("#opt-max-tokens", Input).value, "Max tokens", int
             ),
-            request_timeout_seconds=_number(
+            request_timeout_seconds=parse_positive(
                 self.query_one("#opt-timeout", Input).value, "The timeout", float
             ),
             thinking=_chosen(self.query_one("#opt-thinking", Select)),
@@ -118,8 +103,22 @@ class PromptOptionsPanel(Vertical):
             response_cache=_chosen(self.query_one("#opt-response-cache", Select)),
             model_pin=self.query_one("#opt-pin", Input).value.strip(),
             images=tuple(self._images),
-            **turn,
+            **extra,
         )
+
+    # ── the model's built-in tools ───────────────────────────────────
+
+    def engine_changed(self) -> None:
+        """The engine or model changed: the picker's list no longer applies."""
+        if self._builtin_tools:
+            self.query_one(BuiltinToolsPicker).engine_changed(
+                expanded=not self.query_one(Collapsible).collapsed
+            )
+
+    @on(Collapsible.Expanded)
+    def _opened(self) -> None:
+        if self._builtin_tools:
+            self.query_one(BuiltinToolsPicker).check()
 
     # ── filling ──────────────────────────────────────────────────────
 

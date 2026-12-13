@@ -8,6 +8,8 @@
 # touches pyproject.toml or poetry.lock.
 
 LOCAL_LIB ?= ../ai_api_unified
+# The oldest release with every capability the app uses (built-in tools).
+MIN_LIB ?= 4.15.0
 EXTRAS ?= openai,openai_speech,google_gemini,bedrock,bedrock_speech,anthropic,azure_tts,elevenlabs,typesafe,video_frames,similarity_score,middleware-pii-redaction
 POETRY ?= poetry
 # botocore reads an `aws login` profile (AWS_PROFILE) only with its CRT extra,
@@ -56,7 +58,7 @@ use-local:
 	@$(MAKE) --no-print-directory which
 
 use-pypi:
-	$(PIP) install --quiet --upgrade "ai-api-unified[$(EXTRAS)]" "$(AWS_CRT)"
+	$(PIP) install --quiet --upgrade "ai-api-unified[$(EXTRAS)]>=$(MIN_LIB)" "$(AWS_CRT)"
 	@$(MAKE) --no-print-directory which
 
 spacy-model:

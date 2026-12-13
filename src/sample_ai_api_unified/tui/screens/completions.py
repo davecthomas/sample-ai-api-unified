@@ -17,7 +17,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.widgets import Button, Input
 
-from ... import catalog, results, samples, state
+from ... import builtin_tools, catalog, results, samples, state
 from ...prompt_options import PromptOptions
 from ..modals import ChoiceModal
 from ..widgets import PromptOptionsPanel
@@ -105,7 +105,7 @@ class CompletionsScreen(CapabilityScreen):
 
     def compose_body(self) -> ComposeResult:
         yield Input(placeholder="Type a prompt, or use a sample below…", id="prompt")
-        yield PromptOptionsPanel()
+        yield PromptOptionsPanel(builtin_tools=True)
         with Horizontal(classes="actions"):
             yield Button("Send", variant="primary", id="send")
             yield Button("Stream", id="stream")
@@ -131,9 +131,13 @@ class CompletionsScreen(CapabilityScreen):
             return None
         return prompt, options
 
-    def _show(self, prompt: str, options: PromptOptions, result: Any) -> None:
+    def _show(self, prompt: str, options: PromptOptions, answered: tuple[Any, dict]) -> None:
+        """Show a result, and the files its built-in tools returned, which the
+        worker saved."""
+        result, saved = answered
         self.set_result(
-            "result", f"{_answer(prompt, options, result.text)}\n\n{results.summary(result)}"
+            "result",
+            f"{_answer(prompt, options, result.text)}\n\n{results.summary(result, saved)}",
         )
 
     @on(Button.Pressed, "#send")
@@ -148,7 +152,8 @@ class CompletionsScreen(CapabilityScreen):
             from ai_api_unified import AIFactory
 
             client = AIFactory.get_ai_completions_client()
-            return client.send_prompt_with_result(prompt, **options.call_kwargs())
+            result = client.send_prompt_with_result(prompt, **options.call_kwargs())
+            return result, builtin_tools.save_files(result)
 
         self.run_blocking(
             call,
@@ -170,7 +175,8 @@ class CompletionsScreen(CapabilityScreen):
             client = await asyncio.to_thread(AIFactory.get_ai_completions_client)
             if not client.capabilities.supports_async:
                 return client.model_name
-            return await client.asend_prompt_with_result(prompt, **options.call_kwargs())
+            result = await client.asend_prompt_with_result(prompt, **options.call_kwargs())
+            return result, await asyncio.to_thread(builtin_tools.save_files, result)
 
         def show(value: Any) -> None:
             if isinstance(value, str):
@@ -220,10 +226,21 @@ class CompletionsScreen(CapabilityScreen):
             client = AIFactory.get_ai_completions_client()
             return client.send_prompt_streaming(prompt, other_params=params)
 
+        description = f"Streaming via {state.current_engine(CAPABILITY)}"
+        if options.builtin_tools:
+            # With built-in tools, some engines send the whole answer at once.
+            description += " (with built-in tools the answer can arrive in one piece)"
+
+        def tools(stream: Any) -> str:
+            # The stream reports its tools after the last piece, and also
+            # when it ends in a refusal or a paused turn.
+            return results.stream_summary(stream, builtin_tools.save_files(stream))
+
         self.run_streaming(
             open_stream,
             prefix=f"Prompt:\n{prompt}\n\nResponse:\n",
-            description=f"Streaming via {state.current_engine(CAPABILITY)}",
+            description=description,
+            after=tools,
         )
 
     @on(Button.Pressed, "#count")

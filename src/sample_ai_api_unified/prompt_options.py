@@ -8,6 +8,10 @@ different places:
 - ``send_conversation`` and ``send_structured_output`` take keyword arguments
   and a ``provider_options`` dict (``turn_kwargs``), with images as media
   parts in the user message (``user_message``).
+
+Built-in tools (library 4.15) are tools the provider runs, such as web search.
+Both families take them: in ``other_params`` and as ``builtin_tools=``. The
+options panel's picker builds the entries (``builtin_tools.entry``).
 """
 
 from __future__ import annotations
@@ -42,6 +46,11 @@ class PromptOptions:
     #: Conversation and structured calls only: answer from the primary model,
     #: without the fallback chain.
     no_fallback: bool = False
+    #: ``AIBuiltinTool`` entries: each tool to offer, with its settings.
+    builtin_tools: tuple[Any, ...] = ()
+
+    def builtin_kinds(self) -> list[str]:
+        return [str(getattr(tool.kind, "value", tool.kind)) for tool in self.builtin_tools]
 
     def params(self) -> Any:
         """``AICompletionsPromptParamsBase`` holding the system prompt, thinking
@@ -64,6 +73,8 @@ class PromptOptions:
             fields["prompt_cache"] = AIPromptCacheHint(retention=retention)
         if self.response_cache:
             fields["cache"] = self.response_cache
+        if self.builtin_tools:
+            fields["builtin_tools"] = list(self.builtin_tools)
         if self.images:
             fields["included_types"] = [SupportedDataType.IMAGE] * len(self.images)
             fields["included_data"] = [path.read_bytes() for path in self.images]
@@ -81,7 +92,8 @@ class PromptOptions:
 
     def turn_kwargs(self) -> dict[str, Any]:
         """Keyword arguments for ``send_conversation`` and
-        ``send_structured_output``, leaving out what is not set."""
+        ``send_structured_output``, leaving out what is not set. Only
+        ``send_conversation`` takes built-in tools."""
         from ai_api_unified import AIPromptCacheHint, AIPromptCacheRetention
 
         provider_options: dict[str, Any] = {}
@@ -98,6 +110,7 @@ class PromptOptions:
             "request_timeout_seconds": self.request_timeout_seconds,
             "temperature": self.temperature,
             "provider_options": provider_options or None,
+            "builtin_tools": list(self.builtin_tools) or None,
         }
         if self.prompt_cache:
             retention = AIPromptCacheRetention(self.prompt_cache)
@@ -141,6 +154,7 @@ class PromptOptions:
             labels.append(f"temperature {self.temperature:g}")
         if self.no_fallback:
             labels.append("no fallback")
+        labels += [kind.replace("_", " ") for kind in self.builtin_kinds()]
         return labels
 
     def not_in_params(self, *, max_tokens_taken: bool = False) -> list[str]:
@@ -155,6 +169,33 @@ class PromptOptions:
             "no fallback": self.no_fallback,
         }
         return [name for name, is_set in unused.items() if is_set]
+
+
+def parse_positive(text: str, what: str, kind: type) -> int | float | None:
+    """A number above 0 typed into a field, or None for an empty field."""
+    text = text.strip()
+    if not text:
+        return None
+    try:
+        value = kind(text)
+    except ValueError:
+        raise ValueError(f"{what} must be a number.") from None
+    if value <= 0:
+        raise ValueError(f"{what} must be more than 0.")
+    return value
+
+
+def parse_temperature(text: str) -> float | None:
+    text = text.strip()
+    if not text:
+        return None
+    try:
+        value = float(text)
+    except ValueError:
+        raise ValueError("Temperature must be a number.") from None
+    if not 0 <= value <= 2:
+        raise ValueError("Temperature must be from 0 to 2.")
+    return value
 
 
 def image_mime_type(path: Path) -> str:

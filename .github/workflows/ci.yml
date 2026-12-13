@@ -21,7 +21,7 @@ jobs:
       - name: Install dependencies
         run: |
           poetry install --all-extras
-          poetry run pip install --quiet ai-api-unified
+          poetry run pip install --quiet "ai-api-unified>=4.15.0"
       - name: Lint
         run: |
           poetry run ruff check src tests scripts

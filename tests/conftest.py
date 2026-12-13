@@ -35,6 +35,12 @@ def offline_env(monkeypatch, tmp_path):
     from sample_ai_api_unified import paths
 
     monkeypatch.setattr(paths, "ENV_PATH", tmp_path / ".env")
+    # A blank AI_MODELS_CONFIG turns models.json off, so a developer's own
+    # file cannot change what the library offers in a test.
+    monkeypatch.setenv("AI_MODELS_CONFIG", "")
+    from sample_ai_api_unified import builtin_tools
+
+    builtin_tools.forget()
     monkeypatch.setenv("COMPLETIONS_ENGINE", "google-gemini")
     monkeypatch.setenv("GOOGLE_AUTH_METHOD", "api_key")
     monkeypatch.setenv("GOOGLE_GEMINI_API_KEY", "test-key")
