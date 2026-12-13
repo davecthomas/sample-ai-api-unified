@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from ai_api_unified import (
+    AiBuiltinToolDeniedError,
     AiGuardrailBlockedError,
     AiModelDeniedError,
     AiModelRequiredError,
@@ -31,6 +32,8 @@ from ai_api_unified.ai_provider_exceptions import (
     AiProviderConfigurationError,
     AiProviderDependencyUnavailableError,
     AiProviderError,
+    AiProviderRefusalError,
+    AiProviderTurnPausedError,
 )
 from ai_api_unified.middleware import AiObservabilityTagError
 from ai_api_unified.middleware.redaction_exceptions import (
@@ -126,7 +129,29 @@ _RULES: tuple[tuple[type[BaseException], Callable[[BaseException], CallError]], 
             WARNING,
             "This engine does not do that",
             str(e),
-            "Pick another engine with Engine… or on the Providers screen.",
+            "Change what the call asks for, or pick another engine or model with Engine….",
+        ),
+    ),
+    (
+        AiBuiltinToolDeniedError,
+        lambda e: CallError(
+            WARNING,
+            "models.json does not allow this built-in tool",
+            str(e),
+            "Change the built-in tool lists on the Providers screen.",
+        ),
+    ),
+    (
+        AiProviderRefusalError,
+        lambda e: CallError(WARNING, "The provider declined the request", str(e)),
+    ),
+    (
+        AiProviderTurnPausedError,
+        lambda e: CallError(
+            WARNING,
+            "The model was still running its tools",
+            str(e),
+            "Send it on the Conversation screen, where Continue resumes a paused turn.",
         ),
     ),
     (

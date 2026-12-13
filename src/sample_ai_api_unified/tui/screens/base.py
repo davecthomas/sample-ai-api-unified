@@ -253,37 +253,64 @@ class CapabilityScreen(Vertical):
         prefix: str = "",
         description: str = "Streaming",
         result_id: str = "result",
+        after: Callable[[Any], str] | None = None,
     ) -> None:
         """Consume a provider text-chunk stream, rendering it live in the result pane.
 
         ``open_stream`` runs on a worker thread and returns an iterator of text
         chunks (e.g. ``client.send_prompt_streaming(prompt)``). Each chunk is
-        appended and the pane is updated from the app thread; a provider or
-        configuration error is shown in the pane instead of crashing the app.
+        appended and the pane is updated from the app thread. An error is
+        shown in the pane, under any text that arrived before it: a prompt
+        with built-in tools raises a refusal or a paused turn after its last
+        text.
+
+        ``after`` runs on the worker once the stream ends, with or without an
+        error, and returns markup to show under the text: what a stream
+        reports only after its last piece, such as the built-in tools it ran.
         """
         self.set_result(result_id, f"{escape(prefix)}[dim]{description}…[/dim]")
 
+        def ending(stream: Any) -> str:
+            if after is None or stream is None:
+                return ""
+            try:
+                return after(stream)
+            except Exception as error:  # noqa: BLE001 - the text still shows
+                return (
+                    "\n" + errors.report(error, action=f"{description}: the tool results").markup()
+                )
+
         def worker() -> None:
             parts: list[str] = []
+            stream = None
             try:
-                for chunk in open_stream():
+                stream = open_stream()
+                for chunk in stream:
                     parts.append(str(chunk))
                     self.app.call_from_thread(
                         self._render_stream, result_id, prefix, "".join(parts), len(parts), False
                     )
             except Exception as error:  # noqa: BLE001 - the error boundary for the stream
+                extra = ending(stream)
                 self.app.call_from_thread(
-                    self.report_error, error, action=description, result_id=result_id
+                    self._stream_failed,
+                    error,
+                    description,
+                    result_id,
+                    prefix,
+                    "".join(parts),
+                    extra,
                 )
                 return
+            extra = ending(stream)
             self.app.call_from_thread(
-                self._render_stream, result_id, prefix, "".join(parts), len(parts), True
+                self._render_stream, result_id, prefix, "".join(parts), len(parts), True, extra
             )
 
         self.run_worker(worker, thread=True, exclusive=False, exit_on_error=False)
 
     def _render_stream(
-        self, result_id: str, prefix: str, text: str, chunk_count: int, done: bool
+        self, result_id: str, prefix: str, text: str, chunk_count: int, done: bool, extra: str = ""
     ) -> None:
         if not self.is_mounted:
             return
@@ -294,9 +321,27 @@ class CapabilityScreen(Vertical):
         safe = f"{escape(prefix)}{escape(text)}"
         if done:
             body = f"{safe}\n\n[dim]— streamed {chunk_count} chunks[/dim]"
+            if extra:
+                body += f"\n{extra}"
         else:
             body = f"{safe} [dim]▌[/dim]"  # cursor while streaming
         self.set_result(result_id, body)
+
+    def _stream_failed(
+        self,
+        error: BaseException,
+        description: str,
+        result_id: str,
+        prefix: str,
+        text: str,
+        extra: str = "",
+    ) -> None:
+        described = errors.report(error, action=description)
+        if not self.is_mounted:
+            return
+        streamed = f"{escape(prefix)}{escape(text)}\n\n" if text else ""
+        tools = f"{extra}\n\n" if extra else ""
+        self.set_result(result_id, streamed + tools + described.markup())
 
     def reveal_obs_panel(self) -> None:
         """Expand this screen's observability pane and scroll it into view.

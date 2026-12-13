@@ -1,13 +1,30 @@
-"""Providers & configuration screen: engine/model status and API-key setup."""
+"""Providers & configuration screen: engine/model status, API-key setup, the
+retry policy and fallback chain, and the built-in tool lists in models.json.
+
+After saving the lists, the screen builds a client to show the tools the
+completions model now offers. If the library refuses the lists, the file goes
+back as it was, so a typo does not stop every later call.
+"""
 
 from __future__ import annotations
 
+from rich.markup import escape
 from textual import on
 from textual.app import ComposeResult
 from textual.containers import Horizontal
-from textual.widgets import Button, DataTable, Static
+from textual.widgets import Button, DataTable, Input, Label, Static
 
-from ... import catalog, envfile, fallback, onboarding, state
+from ... import (
+    builtin_tools,
+    catalog,
+    envfile,
+    errors,
+    fallback,
+    models_config,
+    onboarding,
+    readiness,
+    state,
+)
 from ..modals import ChoiceModal, OnboardingModal
 from .base import CapabilityScreen
 
@@ -34,6 +51,18 @@ class ProvidersScreen(CapabilityScreen):
             yield Button("Configure keys…", id="keys")
             yield Button("Retry policy…", id="retry")
             yield Button("Fallback chain…", id="fallback")
+        yield Static(
+            "Built-in tool lists (completions.builtin_tools in models.json): patterns such "
+            "as web_search, claude:code_*, or bedrock. Deny wins; no lists allow every tool.",
+            classes="field-label",
+        )
+        with Horizontal(classes="form-row"):
+            yield Label("allow")
+            yield Input(placeholder="every tool", id="builtin-allow", classes="patterns")
+            yield Label("deny")
+            yield Input(placeholder="none", id="builtin-deny", classes="patterns")
+            yield Button("Save lists", id="builtin-save")
+        yield Static("", classes="field-label", id="builtin-lists-status")
 
     def on_mount(self) -> None:
         config = self.query_one("#config-table", DataTable)
@@ -41,6 +70,7 @@ class ProvidersScreen(CapabilityScreen):
         status = self.query_one("#status-table", DataTable)
         status.add_columns("Provider", "Status", "Detail")
         self._refresh()
+        self._load_lists()
 
     def _refresh(self) -> None:
         config = self.query_one("#config-table", DataTable)
@@ -68,6 +98,73 @@ class ProvidersScreen(CapabilityScreen):
             if chain
             else f"completions fallback chain: off  ({fallback.FALLBACKS_ENV})"
         )
+
+    # ── built-in tool lists ──────────────────────────────────────────
+
+    def _lists_status(self, text: str) -> None:
+        self.query_one("#builtin-lists-status", Static).update(text)
+
+    def _load_lists(self) -> None:
+        reason = models_config.not_editable()
+        if reason:
+            for widget_id in ("#builtin-allow", "#builtin-deny", "#builtin-save"):
+                self.query_one(widget_id).disabled = True
+            self._lists_status(escape(reason))
+            return
+        try:
+            allow, deny = models_config.builtin_lists()
+        except ValueError as error:
+            self._lists_status(f"[red]{escape(str(error))}[/red]")
+            return
+        self.query_one("#builtin-allow", Input).value = ", ".join(allow)
+        self.query_one("#builtin-deny", Input).value = ", ".join(deny)
+        self._lists_status(escape(f"in {models_config.path()}"))
+
+    @on(Button.Pressed, "#builtin-save")
+    def _save_lists(self) -> None:
+        allow = models_config.parse_patterns(self.query_one("#builtin-allow", Input).value)
+        deny = models_config.parse_patterns(self.query_one("#builtin-deny", Input).value)
+        try:
+            previous = models_config.set_builtin_lists(allow, deny)
+        except ValueError as error:
+            self._lists_status(f"[red]{escape(str(error))}[/red]")
+            return
+        engine = state.current_engine(builtin_tools.CAPABILITY)
+        reason = readiness.engine_unready(builtin_tools.CAPABILITY, engine)
+        if reason:
+            self._lists_status(escape(f"Saved. Not checked: {reason}"))
+            return
+        self._lists_status("[dim]Saved. Checking the tools the model offers now…[/dim]")
+        self.run_worker(
+            lambda: self._check_lists(previous),
+            thread=True,
+            exclusive=True,
+            group="builtin-lists",
+            exit_on_error=False,
+        )
+
+    def _check_lists(self, previous: str | None) -> None:
+        """Show what the completions model offers under the saved lists."""
+        try:
+            specs = builtin_tools.find(builtin_tools.key())
+        except Exception as error:  # noqa: BLE001 - shown under the lists
+            restored = isinstance(error, ValueError) and "builtin_tools" in str(error)
+            if restored:
+                # The library refused the lists themselves. Every later
+                # client build would fail the same way, so put the file back.
+                models_config.restore(previous)
+            described = errors.report(error, action="Checking the built-in tool lists")
+            note = "Not saved: " if restored else "Saved, but the check failed: "
+            self.app.call_from_thread(
+                self._lists_status, f"[red]{escape(note + described.message)}[/red]"
+            )
+            return
+        offered = [
+            builtin_tools.label(builtin_tools.name(s.kind)) for s in builtin_tools.offered(specs)
+        ]
+        model = f"{state.current_engine('completions')} · {state.current_model('completions')}"
+        text = f"Saved. {model} offers: {', '.join(offered) or 'no built-in tools'}."
+        self.app.call_from_thread(self._lists_status, escape(text))
 
     @on(Button.Pressed, "#switch")
     def _on_switch(self) -> None:

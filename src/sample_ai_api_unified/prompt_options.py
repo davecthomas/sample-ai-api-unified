@@ -10,7 +10,8 @@ different places:
   parts in the user message (``user_message``).
 
 Built-in tools (library 4.15) are tools the provider runs, such as web search.
-Both families take them: in ``other_params`` and as ``builtin_tools=``.
+Both families take them: in ``other_params`` and as ``builtin_tools=``. The
+options panel's picker builds the entries (``builtin_tools.entry``).
 """
 
 from __future__ import annotations
@@ -45,23 +46,11 @@ class PromptOptions:
     #: Conversation and structured calls only: answer from the primary model,
     #: without the fallback chain.
     no_fallback: bool = False
-    #: Built-in tool kinds to offer, such as "web_search", with the limits
-    #: that apply to each of them.
-    builtin_tools: tuple[str, ...] = ()
-    builtin_max_uses: int | None = None
-    allowed_domains: tuple[str, ...] = ()
-    blocked_domains: tuple[str, ...] = ()
+    #: ``AIBuiltinTool`` entries: each tool to offer, with its settings.
+    builtin_tools: tuple[Any, ...] = ()
 
-    def builtin_tool_entries(self) -> list[dict[str, Any]]:
-        """One entry per built-in tool, in the dict form the library takes."""
-        limits: dict[str, Any] = {}
-        if self.builtin_max_uses is not None:
-            limits["max_uses"] = self.builtin_max_uses
-        if self.allowed_domains:
-            limits["allowed_domains"] = list(self.allowed_domains)
-        if self.blocked_domains:
-            limits["blocked_domains"] = list(self.blocked_domains)
-        return [{"kind": kind, **limits} for kind in self.builtin_tools]
+    def builtin_kinds(self) -> list[str]:
+        return [str(getattr(tool.kind, "value", tool.kind)) for tool in self.builtin_tools]
 
     def params(self) -> Any:
         """``AICompletionsPromptParamsBase`` holding the system prompt, thinking
@@ -85,7 +74,7 @@ class PromptOptions:
         if self.response_cache:
             fields["cache"] = self.response_cache
         if self.builtin_tools:
-            fields["builtin_tools"] = self.builtin_tool_entries()
+            fields["builtin_tools"] = list(self.builtin_tools)
         if self.images:
             fields["included_types"] = [SupportedDataType.IMAGE] * len(self.images)
             fields["included_data"] = [path.read_bytes() for path in self.images]
@@ -121,7 +110,7 @@ class PromptOptions:
             "request_timeout_seconds": self.request_timeout_seconds,
             "temperature": self.temperature,
             "provider_options": provider_options or None,
-            "builtin_tools": self.builtin_tool_entries() or None,
+            "builtin_tools": list(self.builtin_tools) or None,
         }
         if self.prompt_cache:
             retention = AIPromptCacheRetention(self.prompt_cache)
@@ -165,7 +154,7 @@ class PromptOptions:
             labels.append(f"temperature {self.temperature:g}")
         if self.no_fallback:
             labels.append("no fallback")
-        labels += [kind.replace("_", " ") for kind in self.builtin_tools]
+        labels += [kind.replace("_", " ") for kind in self.builtin_kinds()]
         return labels
 
     def not_in_params(self, *, max_tokens_taken: bool = False) -> list[str]:
@@ -207,12 +196,6 @@ def parse_temperature(text: str) -> float | None:
     if not 0 <= value <= 2:
         raise ValueError("Temperature must be from 0 to 2.")
     return value
-
-
-def parse_domains(text: str) -> tuple[str, ...]:
-    """Domains typed as a list separated by commas or spaces. The library
-    refuses a scheme or a path, so the user sees its message for those."""
-    return tuple(part for part in text.replace(",", " ").split() if part)
 
 
 def image_mime_type(path: Path) -> str:

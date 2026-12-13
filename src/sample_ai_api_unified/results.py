@@ -4,16 +4,24 @@
 ``AIStructuredOutputResult`` share: the engine and model that answered, a
 model pin or router tier, tokens, cost, a response-cache hit, how thinking and
 temperature were applied, guardrail flags, and any fallback the call took.
-Prompt and turn results also carry the built-in tools the provider ran, their
-fee, and the sources they read.
+
+Prompt and turn results also carry the built-in tools the provider ran: how
+often each ran, the fee, and the kinds with no price on record, which the
+cost leaves out. Then each tool call's input and output, the files it
+returned, and the sources the answer cites.
 """
 
 from __future__ import annotations
 
+import json
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from rich.markup import escape
+
+#: How much of a tool call's input or output to show.
+CALL_TEXT_LIMIT = 400
 
 
 def _value(item: Any) -> str:
@@ -66,20 +74,63 @@ def _temperature(resolution: Any) -> str:
     return f"temperature {resolution.requested:g} applied as {applied}{reason}"
 
 
+def _label(kind: Any) -> str:
+    return _value(kind).replace("_", " ")
+
+
 def _builtin_tools(uses: dict[str, int], report: Any) -> str:
-    """How many times each built-in tool ran, and their fee, or ""."""
+    """How many times each built-in tool ran, the fee the cost includes, and
+    the kinds the cost leaves out for want of a price, or ""."""
     if not uses:
         return ""
-    text = ", ".join(f"{kind.replace('_', ' ')} ×{count}" for kind, count in uses.items())
-    fees = (
-        [call.builtin_tool_usd for call in report.calls if call.builtin_tool_uses] if report else []
+    text = ", ".join(f"{_label(kind)} ×{count}" for kind, count in uses.items())
+    if report is None:
+        return text
+    if report.builtin_tool_usd:
+        text += f", tool fee {_usd(report.builtin_tool_usd)} in the cost"
+    unpriced = sorted(
+        {_label(kind) for call in report.calls for kind in call.builtin_tool_unpriced}
     )
-    if fees and None in fees:
-        # Amazon Nova publishes no rate for web search.
-        return f"{text}, fee not published"
-    if fees:
-        return f"{text}, fee {_usd(sum(fees))}"
+    if unpriced:
+        text += f", no price on record for {', '.join(unpriced)}, so the cost leaves it out"
     return text
+
+
+def call_text(value: Any) -> str:
+    """A tool call's input or output as text, cut to ``CALL_TEXT_LIMIT``."""
+    if isinstance(value, dict) and len(value) == 1:
+        value = next(iter(value.values()))
+    text = value if isinstance(value, str) else json.dumps(value, default=str)
+    text = text.strip()
+    if len(text) > CALL_TEXT_LIMIT:
+        text = text[: CALL_TEXT_LIMIT - 1] + "…"
+    return text
+
+
+def _indented(text: str, prefix: str) -> str:
+    return "\n".join(prefix + line for line in text.splitlines())
+
+
+def _tool_calls(calls: list[Any], saved: dict[tuple[int, int], Path]) -> str:
+    """Each built-in tool call: its input, its output, and its files."""
+    lines = ["Tool calls:"]
+    pad = "     "
+    for number, call in enumerate(calls, start=1):
+        status = "" if call.ok else " (failed)"
+        lines.append(f"  {number}. {_label(call.kind)}{status}")
+        if call.input:
+            lines.append(_indented(call_text(call.input), pad))
+        if call.output:
+            lines.append(pad + "output:")
+            lines.append(_indented(call_text(call.output), pad + "  "))
+        for index, file in enumerate(call.files):
+            path = saved.get((number - 1, index))
+            if path is not None:
+                lines.append(f"{pad}file saved to {path}")
+            elif file.file_id:
+                container = f" in container {file.container_id}" if file.container_id else ""
+                lines.append(f"{pad}file {file.file_id}{container}, kept by the provider")
+    return "\n".join(lines)
 
 
 def _sources(sources: list[Any]) -> str:
@@ -105,8 +156,10 @@ def _fallback(report: Any) -> str:
     return f"fell back after {reasons}"
 
 
-def summary(result: Any) -> str:
-    """Rich markup: two dim lines, then a yellow fallback line when one ran."""
+def summary(result: Any, saved: dict[tuple[int, int], Path] | None = None) -> str:
+    """Rich markup: two dim lines, then a yellow fallback line when one ran,
+    then the built-in tool calls and sources. ``saved`` maps a returned file
+    to where ``builtin_tools.save_files`` wrote it."""
     served = [f"{result.provider_engine or result.provider} · {result.model_name}"]
     if result.model_pin:
         served.append(f"pinned to {result.model_pin}")
@@ -128,6 +181,9 @@ def summary(result: Any) -> str:
     builtin = _builtin_tools(uses, report)
     if builtin:
         details.append(builtin)
+    container = getattr(result, "container_id", None)
+    if container:
+        details.append(f"code ran in container {container}")
     if result.guardrail_flags:
         details.append("guardrail flags: " + ", ".join(result.guardrail_flags))
     if report is not None:
@@ -139,7 +195,32 @@ def summary(result: Any) -> str:
     fallback = _fallback(report)
     if fallback:
         text += f"\n[yellow]{escape(fallback)}[/yellow]"
+    calls = getattr(result, "builtin_tool_calls", None) or []
+    if (uses or calls) and not (result.text or "").strip():
+        text += (
+            "\n[yellow]The answer is empty. A tool run can use up the token limit: "
+            "raise max tokens and send it again.[/yellow]"
+        )
+    return text + _calls_and_sources(result, saved)
+
+
+def _calls_and_sources(result: Any, saved: dict[tuple[int, int], Path] | None) -> str:
+    text = ""
+    calls = getattr(result, "builtin_tool_calls", None) or []
+    if calls:
+        text += "\n\n" + escape(_tool_calls(calls, saved or {}))
     sources = getattr(result, "sources", None) or []
     if sources:
         text += "\n\n" + escape(_sources(sources))
     return text
+
+
+def stream_summary(stream: Any, saved: dict[tuple[int, int], Path] | None = None) -> str:
+    """Rich markup for a streamed prompt's built-in tools, read from the
+    ``AIPromptStream`` after its last piece. A stream has no cost report, so
+    there is no fee. "" when no tool ran."""
+    uses = getattr(stream, "builtin_tool_uses", None) or {}
+    text = ""
+    if uses:
+        text = "[dim]" + escape(", ".join(f"{_label(k)} ×{n}" for k, n in uses.items())) + "[/dim]"
+    return (text + _calls_and_sources(stream, saved)).strip("\n")

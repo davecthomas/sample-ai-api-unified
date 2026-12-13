@@ -19,6 +19,8 @@ CONFIG_DIR = Path.cwd() / "config"
 MIDDLEWARE_YAML_PATH = CONFIG_DIR / "middleware.yaml"
 IMAGES_OUTPUT_DIR = Path.cwd() / "generated_images"
 VIDEOS_OUTPUT_DIR = Path.cwd() / "generated_videos"
+#: Files that built-in tools return, such as generated images and plots.
+TOOL_FILES_DIR = Path.cwd() / "generated_files"
 LOGS_DIR = Path.cwd() / "logs"
 
 # Default location of the local library checkout, used to seed .env.

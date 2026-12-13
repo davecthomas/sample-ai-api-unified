@@ -6,7 +6,7 @@ checks the model's tools when the panel opens.
 
 It starts collapsed, and its title lists the options in use. A screen reads
 them with ``options()``, which raises ValueError with a message for the user
-when a number does not parse.
+when a value does not parse or a built-in tool lacks a required setting.
 """
 
 from __future__ import annotations
@@ -79,7 +79,9 @@ class PromptOptionsPanel(Vertical):
 
     # ── reading ──────────────────────────────────────────────────────
 
-    def options(self) -> PromptOptions:
+    def options(self, *, own_tools: bool = False) -> PromptOptions:
+        """The options set. ``own_tools`` is for a call that also offers the
+        app's own tools, which some built-in tools cannot share a turn with."""
         extra = {}
         if self._turn:
             extra = {
@@ -87,7 +89,7 @@ class PromptOptionsPanel(Vertical):
                 "no_fallback": self.query_one("#opt-no-fallback", Switch).value,
             }
         if self._builtin_tools:
-            extra.update(self.query_one(BuiltinToolsPicker).selection())
+            extra.update(self.query_one(BuiltinToolsPicker).selection(own_tools=own_tools))
         return PromptOptions(
             system_prompt=self.query_one("#opt-system", Input).value.strip(),
             max_response_tokens=parse_positive(

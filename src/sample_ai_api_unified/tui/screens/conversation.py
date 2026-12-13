@@ -6,18 +6,28 @@ reads. The caller owns the history: ``extend_messages_with_turn`` appends a
 turn, and ``build_tool_result_message`` answers a tool call.
 ``asend_conversation`` is the async twin, awaited on Textual's event loop.
 
-Chat turns take the options panel, built-in tools included. A turn whose
-finish reason is ``paused`` (Claude stopped a long built-in tool run) resumes
-with Continue, which sends the history again with no new message. A
-fail-fast turn adds ``request_timeout_seconds`` and the reserved
-``retry_policy`` provider option, so one call gets a single attempt. The
-failover demo sends to a model id that does not exist, with a Gemini
-fallback, so a real 404 moves the request down the chain.
+Chat turns and the tool-use demo take the options panel, built-in tools
+included. Two kinds of turn wait for the user:
+
+- A turn whose finish reason is ``paused``: Claude stopped a long built-in
+  tool run. Continue sends the history again with no new message.
+- A turn that asks to call a tool on an MCP server, when the server's
+  settings require approval. Approve or Deny answers it.
+
+Both offer the same built-in tools again, since a Claude turn that ran code
+keeps its sandbox files only then. A fail-fast turn adds
+``request_timeout_seconds`` and the reserved ``retry_policy`` provider
+option, so one call gets a single attempt. The failover demo sends to a model
+id that does not exist, with a Gemini fallback, so a real 404 moves the
+request down the chain.
 """
 
 from __future__ import annotations
 
+import asyncio
+from dataclasses import dataclass, field
 from functools import partial
+from typing import Any
 
 from rich.markup import escape
 from textual import on
@@ -25,7 +35,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.widgets import Button, Input
 
-from ... import fallback, results, state
+from ... import builtin_tools, fallback, results, state
 from ...prompt_options import PromptOptions
 from ..widgets import PromptOptionsPanel
 from .base import CapabilityScreen
@@ -76,6 +86,28 @@ def _lookup_ticket(ticket_id: str) -> dict:
     return {"ticket_id": key, **ticket}
 
 
+@dataclass
+class _Pending:
+    """A turn the user answers before the conversation goes on."""
+
+    #: The built-in tools the turn offered, to offer again.
+    builtin_tools: list[Any]
+    #: Requests to approve an MCP tool call. Empty for a paused turn.
+    approvals: list[Any] = field(default_factory=list)
+
+
+def _tool_result(client, messages: list, tool_call_id: str, result: Any, **kwargs) -> dict:
+    """A tool result message for ``messages``."""
+    from ai_api_unified import AiFallbackCompletions
+
+    # A fallback client shapes the tool result for the engine that produced
+    # this history, which messages= tells it.
+    shape = {"messages": messages} if isinstance(client, AiFallbackCompletions) else {}
+    return client.build_tool_result_message(
+        tool_call_id=tool_call_id, result=result, **kwargs, **shape
+    )
+
+
 def _finish(finish_reason) -> str:
     """Normalized finish reason as its plain string (``complete``/``tool_use``…)."""
     return str(getattr(finish_reason, "value", finish_reason))
@@ -103,8 +135,8 @@ class ConversationScreen(CapabilityScreen):
         # One turn at a time: turns mutate shared history, so overlapping turns
         # would interleave and corrupt it.
         self._busy = False
-        # The last turn's finish reason was "paused"; Continue resumes it.
-        self._paused = False
+        # The last turn waits for Continue, Approve, or Deny.
+        self._pending: _Pending | None = None
 
     def compose_body(self) -> ComposeResult:
         yield Input(placeholder="Your message…", id="message")
@@ -113,7 +145,15 @@ class ConversationScreen(CapabilityScreen):
             yield Button("Send turn", variant="primary", id="send")
             yield Button("Async turn", id="async")
             yield Button("Fail-fast turn", id="failfast")
-            yield Button("Continue", id="continue")
+        pending = Horizontal(
+            Button("Continue", variant="primary", id="continue"),
+            Button("Approve", variant="success", id="approve"),
+            Button("Deny", variant="error", id="deny"),
+            classes="actions",
+            id="pending-actions",
+        )
+        pending.display = False
+        yield pending
         with Horizontal(classes="actions"):
             yield Button("Tool-use demo", id="tool")
             yield Button("Failover demo", id="failover")
@@ -166,22 +206,42 @@ class ConversationScreen(CapabilityScreen):
             )
         return None
 
-    def _render_transcript(self, turn, note: str = "") -> str:
+    def _render_transcript(self, turn, note: str = "", saved: dict | None = None) -> str:
         lines = []
         for role, text in self._transcript:
+            if role == "note":
+                lines.append(f"[dim]{escape(text)}[/dim]")
+                continue
             label = "You" if role == "you" else "Assistant"
             lines.append(f"[b]{label}:[/b] {escape(text)}")
         body = "\n\n".join(lines)
         body += f"\n\n[dim]finish {escape(_finish(turn.finish_reason))}"
         if note:
             body += f" · {escape(note)}"
-        body += f"[/dim]\n{results.summary(turn)}"
-        if self._paused:
+        body += f"[/dim]\n{results.summary(turn, saved)}"
+        if self._pending is not None and self._pending.approvals:
+            asks = "\n".join(
+                f"  {escape(results.call_text(call.input))}" for call in self._pending.approvals
+            )
+            body += (
+                "\n\n[yellow]The model asks to call a tool on an MCP server:[/yellow]\n"
+                f"{asks}\n[yellow]Approve or Deny it.[/yellow]"
+            )
+        elif self._pending is not None:
             body += (
                 "\n\n[yellow]The provider paused a long built-in tool run. Press "
                 "Continue to resume it.[/yellow]"
             )
         return body
+
+    def _show_pending(self) -> None:
+        """Show the actions the last turn waits for, if any."""
+        pending = self._pending
+        self.query_one("#pending-actions").display = pending is not None
+        approving = pending is not None and bool(pending.approvals)
+        self.query_one("#continue").display = not approving
+        self.query_one("#approve").display = approving
+        self.query_one("#deny").display = approving
 
     def _render_tool_steps(self, steps: list) -> str:
         blocks = ["[b]Tool-use loop[/b] — send_conversation with a lookup_ticket tool:\n"]
@@ -225,17 +285,29 @@ class ConversationScreen(CapabilityScreen):
 
     @on(Button.Pressed, "#continue")
     def _on_continue(self) -> None:
-        if not self._paused:
-            self.set_result(
-                "result", "[yellow]Nothing to continue: the last turn was not paused.[/yellow]"
-            )
-            return
         self._start_turn(use_async=False, resume=True)
 
+    @on(Button.Pressed, "#approve")
+    def _on_approve(self) -> None:
+        self._start_turn(use_async=False, resume=True, approve=True)
+
+    @on(Button.Pressed, "#deny")
+    def _on_deny(self) -> None:
+        self._start_turn(use_async=False, resume=True, approve=False)
+
     def _start_turn(
-        self, *, use_async: bool, fail_fast: bool = False, resume: bool = False
+        self,
+        *,
+        use_async: bool,
+        fail_fast: bool = False,
+        resume: bool = False,
+        approve: bool = False,
     ) -> None:
+        """Send a turn. ``resume`` answers the turn that waits instead of
+        sending a new message: ``approve`` is the answer to an MCP request."""
         message = self.query_one("#message", Input).value
+        if resume and self._pending is None:
+            return
         if not resume and self.require_text(message, "a message") is None:
             return
         try:
@@ -247,17 +319,22 @@ class ConversationScreen(CapabilityScreen):
             return
         self._busy = True
         self.set_result("result", "[dim]Sending turn…[/dim]")
+        pending = self._pending if resume else None
         self.run_worker(
-            self._turn_worker(message, options, use_async, fail_fast, resume),
+            self._turn_worker(message, options, use_async, fail_fast, pending, approve),
             exclusive=False,
             exit_on_error=False,
         )
 
     async def _turn_worker(
-        self, message: str, options: PromptOptions, use_async: bool, fail_fast: bool, resume: bool
+        self,
+        message: str,
+        options: PromptOptions,
+        use_async: bool,
+        fail_fast: bool,
+        pending: _Pending | None,
+        approve: bool,
     ) -> None:
-        import asyncio
-
         from ai_api_unified import RETRY_POLICY_NONE, AIFactory
 
         try:
@@ -280,13 +357,22 @@ class ConversationScreen(CapabilityScreen):
                 note = f"one attempt, {FAIL_FAST_TIMEOUT_SECONDS:g}s timeout"
             elif use_async:
                 note = "awaited via asend_conversation"
-            elif resume:
-                note = "resumed with no new message"
             system_prompt = options.system_prompt or SYSTEM_PROMPT
             # Work on a copy, so a failed turn leaves the history as it was.
             messages = list(self._messages)
-            if not resume:
+            if pending is None:
                 messages.append(options.user_message(message))
+            else:
+                # Offer the waiting turn's tools again, whatever the panel
+                # says now: a Claude turn that ran code keeps its sandbox only then.
+                kwargs.pop("builtin_tools", None)
+                if pending.builtin_tools:
+                    kwargs["builtin_tools"] = pending.builtin_tools
+                note = "resumed with no new message"
+                for call in pending.approvals:
+                    # OpenAI approves only {"approve": true}.
+                    answer = _tool_result(client, messages, call.id, {"approve": approve})
+                    messages.append(answer)
             if use_async:
                 turn = await client.asend_conversation(system_prompt, messages, **kwargs)
             else:
@@ -295,13 +381,23 @@ class ConversationScreen(CapabilityScreen):
                 )
             client.extend_messages_with_turn(messages, turn)
             self._messages = messages
-            if not resume:
+            if pending is None:
                 images = f" (+{len(options.images)} image)" if options.images else ""
                 self._transcript.append(("you", message + images))
                 self.query_one("#message", Input).value = ""
-            self._transcript.append(("assistant", turn.text or ""))
-            self._paused = _finish(turn.finish_reason) == "paused"
-            self.set_result("result", self._render_transcript(turn, note=note))
+            elif pending.approvals:
+                verdict = "Approved" if approve else "Denied"
+                self._transcript.append(("note", f"{verdict} the MCP tool call."))
+            if turn.text:
+                self._transcript.append(("assistant", turn.text))
+            approvals = [call for call in turn.tool_calls if call.builtin_tool is not None]
+            if approvals or _finish(turn.finish_reason) == "paused":
+                self._pending = _Pending(kwargs.get("builtin_tools") or [], approvals)
+            else:
+                self._pending = None
+            saved = await asyncio.to_thread(builtin_tools.save_files, turn)
+            self._show_pending()
+            self.set_result("result", self._render_transcript(turn, note=note, saved=saved))
         except Exception as error:  # noqa: BLE001 - the error boundary for the turn
             self.report_error(error, action="The conversation turn")
         finally:
@@ -311,16 +407,19 @@ class ConversationScreen(CapabilityScreen):
 
     @on(Button.Pressed, "#tool")
     def _on_tool(self) -> None:
+        try:
+            options = self.query_one(PromptOptionsPanel).options(own_tools=True)
+        except ValueError as error:
+            self.set_result("result", f"[yellow]{escape(str(error))}[/yellow]")
+            return
         if not self._can_start():
             return
         self._busy = True
         self.set_result("result", "[dim]Running the tool-use loop…[/dim]")
-        self.run_worker(self._tool_worker(), exclusive=False, exit_on_error=False)
+        self.run_worker(self._tool_worker(options), exclusive=False, exit_on_error=False)
 
-    async def _tool_worker(self) -> None:
-        import asyncio
-
-        from ai_api_unified import AiFallbackCompletions, AIFactory, AITool
+    async def _tool_worker(self, options: PromptOptions) -> None:
+        from ai_api_unified import AIFactory, AITool
 
         try:
             # Building a client can check the model over the network.
@@ -346,38 +445,40 @@ class ConversationScreen(CapabilityScreen):
                         strict=True,
                     )
                 ]
-                messages = [{"role": "user", "content": TOOL_DEMO_MESSAGE}]
+                messages = [options.user_message(TOOL_DEMO_MESSAGE)]
+                kwargs = {"max_response_tokens": MAX_RESPONSE_TOKENS, **options.turn_kwargs()}
+                system_prompt = options.system_prompt or TOOL_SYSTEM_PROMPT
                 steps: list = []
                 for _ in range(MAX_TOOL_ITERATIONS):
-                    turn = client.send_conversation(
-                        TOOL_SYSTEM_PROMPT, messages, tools=tools, max_response_tokens=1024
-                    )
+                    turn = client.send_conversation(system_prompt, messages, tools=tools, **kwargs)
                     steps.append(("turn", turn))
                     if turn.finish_reason != "tool_use":
                         break
                     client.extend_messages_with_turn(messages, turn)
                     for tool_call in turn.tool_calls:
-                        output = _lookup_ticket(str(tool_call.input.get("ticket_id", "")))
+                        if tool_call.builtin_tool is not None:
+                            # An MCP approval request: the demo answers only its own tool.
+                            output = {"approve": False}
+                        else:
+                            output = _lookup_ticket(str(tool_call.input.get("ticket_id", "")))
                         steps.append(("tool", tool_call, output))
-                        # A fallback client shapes the tool result for the engine
-                        # that produced this history, which messages= tells it.
-                        shape = (
-                            {"messages": messages}
-                            if isinstance(client, AiFallbackCompletions)
-                            else {}
-                        )
                         messages.append(
-                            client.build_tool_result_message(
-                                tool_call_id=tool_call.id,
-                                result=output,
+                            _tool_result(
+                                client,
+                                messages,
+                                tool_call.id,
+                                output,
                                 is_error="error" in output,
-                                **shape,
                             )
                         )
-                return steps
+                return steps, builtin_tools.save_files(turn)
 
-            steps = await asyncio.to_thread(run_loop)
-            self.set_result("result", self._render_tool_steps(steps) + fallback.route_note(client))
+            steps, saved = await asyncio.to_thread(run_loop)
+            last_turn = steps[-1][1] if steps[-1][0] == "turn" else None
+            summary = f"\n\n{results.summary(last_turn, saved)}" if last_turn is not None else ""
+            self.set_result(
+                "result", self._render_tool_steps(steps) + summary + fallback.route_note(client)
+            )
         except Exception as error:  # noqa: BLE001 - the error boundary for the tool loop
             self.report_error(error, action="The tool-use demo")
         finally:
@@ -403,8 +504,6 @@ class ConversationScreen(CapabilityScreen):
         self.run_worker(self._failover_worker(), exclusive=False, exit_on_error=False)
 
     async def _failover_worker(self) -> None:
-        import asyncio
-
         from ai_api_unified import DEFAULT_FALLBACK_REASONS, AIFactory, AiFallbackReason
 
         engine = state.current_engine(CAPABILITY)
@@ -456,6 +555,7 @@ class ConversationScreen(CapabilityScreen):
     def _on_reset(self) -> None:
         self._messages = []
         self._transcript = []
-        self._paused = False
+        self._pending = None
+        self._show_pending()
         self.query_one("#message", Input).value = ""
         self.set_result("result", "[dim]Conversation cleared.[/dim]")

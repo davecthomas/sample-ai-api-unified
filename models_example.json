@@ -1,0 +1,8 @@
+{
+  "completions": {
+    "builtin_tools": {
+      "allow": ["claude:*", "web_search", "web_fetch", "code_execution", "file_search", "image_generation", "maps"],
+      "deny": ["shell", "text_editor", "apply_patch", "memory"]
+    }
+  }
+}

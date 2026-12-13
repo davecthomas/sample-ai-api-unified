@@ -37,14 +37,22 @@ It is a demo and a manual test bed for the library, not a library itself.
   cache, model pin, images, and for conversation and structured calls
   temperature and no fallback), as `other_params` or as those calls' keyword
   arguments. `tui/widgets/prompt_options.py` is the panel that collects them,
-  and `tui/widgets/builtin_tools.py` its built-in tools picker, which builds a
-  client on a worker to read `capabilities.builtin_tools`
+  and `tui/widgets/builtin_tools.py` its built-in tools picker
+- `src/sample_ai_api_unified/builtin_tools.py` — the model's built-in tool
+  specs (from a client built on a worker, kept per engine, model, and
+  `models.json` version), the tools the app offers (the ones the provider
+  runs), each option's parsing by its spec type, the `AIBuiltinTool` entries
+  a call sends, and saving the files the tools return
+- `src/sample_ai_api_unified/models_config.py` — the `models.json` the library
+  reads, and the `completions.builtin_tools` allow and deny lists the
+  Providers screen edits
 - `src/sample_ai_api_unified/structured_schemas.py` — the Structured screen's
   templates, and `prompt_class`, which builds the `AIStructuredPrompt` class
   `strict_schema_prompt` needs from any JSON schema
 - `src/sample_ai_api_unified/results.py` — the lines under an answer that say
   how the library served it, read from an `AIPromptResult`: engine, model,
-  pin, tier, tokens, cost, cache hit, thinking, guardrail flags, and fallback
+  pin, tier, tokens, cost, cache hit, thinking, guardrail flags, fallback,
+  and the built-in tools that ran
 - `src/sample_ai_api_unified/classification_cases.py`, `classify.py` — the
   Classification screen's bundled cases, and the runner that classifies them,
   describes their pictures, prices each call, and renders the results; tests
@@ -68,7 +76,9 @@ It is a demo and a manual test bed for the library, not a library itself.
 The library reads its configuration from the environment on every
 `AIFactory` call. The app changes engines, models, retry policy, and the
 fallback chain by writing `.env` and `os.environ`. It does not pass
-constructor arguments.
+constructor arguments. The built-in tool allow and deny lists are the one
+setting it writes to `models.json` instead, since the library reads them only
+there; it rereads the file on every client build.
 
 The `openai-compatible` completions engine is the route through the
 `ai-api-unified-http` gateway (a sibling checkout): `OPENAI_COMPATIBLE_BASE_URL`
@@ -104,4 +114,6 @@ make lint          # ruff + black --check
 ```
 
 Tests must stay offline: fake the factory with `monkeypatch`, as
-`tests/test_conversation.py` and `tests/test_fallback.py` do.
+`tests/test_conversation.py` and `tests/test_fallback.py` do. The
+`offline_env` fixture blanks `AI_MODELS_CONFIG`, so a developer's own
+`models.json` cannot change a test.
