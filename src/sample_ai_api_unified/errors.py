@@ -98,7 +98,11 @@ def _request_error(error: AiProviderRequestError) -> CallError:
 
 
 def _guardrail(error: AiGuardrailBlockedError) -> CallError:
-    side = "the answer" if error.direction == "output" else "the request"
+    if error.source == "tool_result":
+        # The check read what a tool returned, such as a fetched page.
+        side = "a tool result"
+    else:
+        side = "the answer" if error.direction == "output" else "the request"
     return CallError(
         WARNING,
         f"Guardrails blocked {side}",

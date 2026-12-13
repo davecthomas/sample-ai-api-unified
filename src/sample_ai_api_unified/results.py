@@ -218,7 +218,7 @@ def _calls_and_sources(result: Any, saved: dict[tuple[int, int], Path] | None) -
 def stream_summary(stream: Any, saved: dict[tuple[int, int], Path] | None = None) -> str:
     """Rich markup for a streamed prompt's built-in tools, read from the
     ``AIPromptStream`` after its last piece. A stream has no cost report, so
-    there is no fee. "" when no tool ran."""
+    there is no fee. "" when there is nothing to show."""
     uses = getattr(stream, "builtin_tool_uses", None) or {}
     text = ""
     if uses:

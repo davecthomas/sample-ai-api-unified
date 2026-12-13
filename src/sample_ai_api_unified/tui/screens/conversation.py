@@ -390,7 +390,7 @@ class ConversationScreen(CapabilityScreen):
                 self._transcript.append(("note", f"{verdict} the MCP tool call."))
             if turn.text:
                 self._transcript.append(("assistant", turn.text))
-            approvals = [call for call in turn.tool_calls if call.builtin_tool is not None]
+            approvals = [call for call in turn.tool_calls if builtin_tools.asks_approval(call)]
             if approvals or _finish(turn.finish_reason) == "paused":
                 self._pending = _Pending(kwargs.get("builtin_tools") or [], approvals)
             else:
@@ -456,9 +456,13 @@ class ConversationScreen(CapabilityScreen):
                         break
                     client.extend_messages_with_turn(messages, turn)
                     for tool_call in turn.tool_calls:
-                        if tool_call.builtin_tool is not None:
-                            # An MCP approval request: the demo answers only its own tool.
+                        if builtin_tools.asks_approval(tool_call):
+                            # The demo answers only its own tool.
                             output = {"approve": False}
+                        elif tool_call.builtin_tool is not None:
+                            # A tool that runs on the caller's machine: this app runs none.
+                            kind = builtin_tools.label(tool_call.builtin_tool)
+                            output = {"error": f"This app does not run {kind}."}
                         else:
                             output = _lookup_ticket(str(tool_call.input.get("ticket_id", "")))
                         steps.append(("tool", tool_call, output))

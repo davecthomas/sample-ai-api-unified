@@ -339,6 +339,16 @@ def test_summary_of_a_call_without_tools_has_no_tool_lines():
         ),
         (aiu.AiProviderRefusalError("declined"), "The provider declined the request"),
         (aiu.AiProviderTurnPausedError("paused"), "The model was still running its tools"),
+        (
+            aiu.AiGuardrailBlockedError(
+                "blocked",
+                check="prompt_injection",
+                direction="input",
+                backend="regex",
+                source="tool_result",
+            ),
+            "Guardrails blocked a tool result",
+        ),
     ],
 )
 def test_the_new_library_errors_are_warnings_with_their_own_headline(error, headline):
@@ -545,6 +555,23 @@ async def test_an_mcp_approval_request_waits_for_the_user(offline_env, client, b
         assert answer == {"role": "tool", "tool_call_id": "ask_1", "result": {"approve": approve}}
         verdict = "Approved" if approve else "Denied"
         assert f"{verdict} the MCP tool call." in screen._last_result
+
+
+async def test_a_caller_run_tool_call_is_not_an_approval_request(offline_env, client):
+    shell = AIToolCall(id="sh_1", name="bash", input={"command": "ls"}, builtin_tool="shell")
+    assert not builtin_tools.asks_approval(shell)
+    client.turns = [_turn("", finish="tool_use", tool_calls=[shell])]
+    async with SampleApp().run_test(size=(140, 80)) as pilot:
+        screen = await _open(pilot, "conversation")
+        screen.query_one("#message", Input).value = "List the files."
+        await _press(pilot, screen, "#send")
+        assert not screen.query_one("#pending-actions").display
+        assert "MCP server" not in screen._last_result
+        client.turns = [_turn("", finish="tool_use", tool_calls=[shell]), _turn("Done.")]
+        client.calls.clear()
+        await _press(pilot, screen, "#tool")
+        answer = client.calls[1]["messages"][-1]
+        assert answer["result"] == {"error": "This app does not run shell."}
 
 
 async def test_the_tool_use_demo_refuses_a_tool_that_cannot_share_a_turn(offline_env, client):

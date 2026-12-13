@@ -39,6 +39,13 @@ def name(value: Any) -> str:
     return str(getattr(value, "value", value))
 
 
+def asks_approval(tool_call: Any) -> bool:
+    """Whether a tool call is an MCP server asking before its tool runs. A
+    caller-run tool offered by its native name, such as shell, also carries
+    ``builtin_tool``, so the kind decides."""
+    return tool_call.builtin_tool is not None and name(tool_call.builtin_tool) == "mcp"
+
+
 def label(kind: str) -> str:
     return kind.replace("_", " ")
 

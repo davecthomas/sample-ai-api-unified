@@ -288,7 +288,9 @@ server's label and URL, must be filled before the call goes out.
 
 Under the answer the app shows:
 
-- how often each tool ran, and the tool fee included in the cost;
+- how often each tool ran, and the tool fee included in the cost (on Gemini
+  2.5 and older, a web search counts only when a page grounded the answer,
+  though Tool calls still lists it);
 - the tools with no price on record, which the cost leaves out;
 - each tool call's input and output;
 - the sources the answer cites.
