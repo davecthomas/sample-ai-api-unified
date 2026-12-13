@@ -10,7 +10,7 @@ OpenAI, Anthropic Claude, Google Gemini, and AWS Bedrock for LLM completions,
 multi-turn conversations with tool calling, structured output, classification
 with probabilities, automatic model fallback, embeddings, image generation,
 video generation, text-to-speech, and live spoken conversations with Amazon
-Nova Sonic or OpenAI Realtime. It targets ai-api-unified 4.11, and can also send its completions
+Nova Sonic or OpenAI Realtime. It targets ai-api-unified 4.14, and can also send its completions
 through the
 [ai-api-unified-http](https://github.com/davecthomas/ai-api-unified-http)
 gateway (1.45) instead of calling providers directly.
