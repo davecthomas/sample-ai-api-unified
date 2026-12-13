@@ -88,7 +88,8 @@ configured-model check refuses an id missing from the gateway's `/models` list.
 
 The library is not declared in `pyproject.toml`. `make use-local` installs the
 sibling `../ai_api_unified` checkout in editable mode, and `make use-pypi`
-installs the latest release.
+installs the latest release, at least `MIN_LIB` in the Makefile. CI installs
+the same floor; raise both when the app starts using a newer capability.
 
 ## Errors
 
