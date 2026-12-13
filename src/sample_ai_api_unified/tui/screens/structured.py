@@ -1,235 +1,287 @@
-"""Structured responses screen: schema-validated output and the token guard."""
+"""Structured responses screen: a prompt and a JSON schema, both editable.
+
+Send uses ``send_structured_output`` with the schema as ``response_schema``;
+Async send awaits ``asend_structured_output``. Both return the parsed data, a
+finish reason, and the envelope ``results.summary`` reads. strict_schema_prompt
+is the older, prompt-engineered call: it adds the schema to the prompt and
+parses the reply into an ``AIStructuredPrompt`` class.
+"""
 
 from __future__ import annotations
 
 import asyncio
 import json
+from typing import Any
 
 from rich.markup import escape
 from textual import on
 from textual.app import ComposeResult
 from textual.containers import Horizontal
-from textual.widgets import Button
+from textual.widgets import Button, Label, Static, TextArea
 
-from ... import call_tags, state
-from ...structured_schemas import contact_extraction_class, trip_plan_class
+from ... import call_tags, results, state
+from ...prompt_options import PromptOptions
+from ...structured_schemas import PERSON, TEMPLATES, Template, prompt_class
+from ..modals import ChoiceModal
+from ..widgets import PromptOptionsPanel
 from .base import CapabilityScreen
 
 CAPABILITY = "completions"
 
-# Per-call deadline for the async structured-output demo. Long
-# enough for a real extraction, short enough that a wedged call gives up.
-ASYNC_TIMEOUT_SECONDS = 60.0
+#: The budget for the token-limit guard: below the library's 2,048 floor for
+#: strict_schema_prompt, which refuses it before calling the provider.
+GUARD_TOKENS = 64
+
+#: What a call with no data means, by finish reason.
+EMPTY_DATA = {
+    "length": "The answer ran out of tokens before it finished. Raise max tokens.",
+    "refusal": "The model declined to answer.",
+}
 
 
-def _finish(finish_reason) -> str:
-    return str(getattr(finish_reason, "value", finish_reason))
+def _value(item: Any) -> str:
+    return str(getattr(item, "value", item))
+
+
+def _schema_error(text: str) -> str | None:
+    """Why the schema text is not a JSON object, or None."""
+    try:
+        schema = json.loads(text)
+    except json.JSONDecodeError as error:
+        return f"The schema is not valid JSON: {error.msg} (line {error.lineno})."
+    if not isinstance(schema, dict):
+        return "The schema must be a JSON object."
+    return None
 
 
 class StructuredScreen(CapabilityScreen):
     title_text = "Structured responses"
-    subtitle_text = (
-        "Prompt-engineered strict_schema_prompt, and native send_structured_output "
-        "sync or async."
-    )
+    subtitle_text = "Pick a template or write your own prompt and JSON schema."
     capability = CAPABILITY
-
-    # Optional generated source text for contact extraction; None uses the
-    # built-in example.
-    _source_text: str | None = None
 
     def compose_body(self) -> ComposeResult:
         with Horizontal(classes="actions"):
-            yield Button("Contact extraction", variant="primary", id="contact")
-            yield Button("Trip plan", id="trip")
-            yield Button("Generate source text", id="generate")
-            yield Button("Token-limit guard", id="limit")
+            yield Button("Template…", id="template")
+            yield Button("Generate person text", id="generate")
+            yield Static("", classes="field-label", id="template-name")
+        yield Label("Prompt", classes="field-label")
+        yield TextArea(id="prompt", classes="structured-prompt")
+        yield Label("JSON schema", classes="field-label")
+        yield TextArea(id="schema", classes="structured-schema")
+        yield PromptOptionsPanel(turn=True)
         with Horizontal(classes="actions"):
-            yield Button("Structured output (native)", id="structured-output")
-            yield Button("Structured output (async)", id="structured-async")
+            yield Button("Send", variant="primary", id="send")
+            yield Button("Async send", id="async")
+            yield Button("strict_schema_prompt", id="strict")
+            yield Button("Token-limit guard", id="limit")
 
-    def _run(self, response_class) -> None:
-        if not self.require_ready():
-            return
-        prompt = response_class.get_prompt()
+    def on_mount(self) -> None:
+        self._load(PERSON)
 
-        def call() -> str:
-            from ai_api_unified import AIFactory
+    def _load(self, template: Template, text: str | None = None) -> None:
+        self.query_one("#prompt", TextArea).load_text(template.prompt(text))
+        self.query_one("#schema", TextArea).load_text(json.dumps(template.schema, indent=2))
+        self.query_one("#template-name", Static).update(f"template: {template.name}")
 
-            client = AIFactory.get_ai_completions_client()
-            result = client.strict_schema_prompt(
-                prompt=prompt,
-                response_model=response_class,
-                max_response_tokens=2048,
-            )
-            payload = json.dumps(result.model_dump(exclude={"prompt"}), indent=2)
-            # Show the exact prompt sent alongside the validated response.
-            return f"Prompt:\n{prompt}\n\nValidated response:\n{payload}"
+    @on(Button.Pressed, "#template")
+    def _pick_template(self) -> None:
+        options = [(template.name, template) for template in TEMPLATES]
 
-        self.run_blocking(
-            call,
-            description=f"Structured response via {state.current_engine(CAPABILITY)}",
-        )
+        def chosen(template: Template | None) -> None:
+            if template is not None:
+                self._load(template)
 
-    @on(Button.Pressed, "#contact")
-    def _on_contact(self) -> None:
-        self._run(contact_extraction_class(self._source_text))
-
-    @on(Button.Pressed, "#trip")
-    def _on_trip(self) -> None:
-        self._run(trip_plan_class())
+        self.app.push_screen(ChoiceModal("Pick a template", options), chosen)
 
     @on(Button.Pressed, "#generate")
-    def _on_generate(self) -> None:
-        def fill(text: str) -> None:
-            self._source_text = text
-            self.set_result(
-                "result",
-                f"Generated source text (contact extraction will use it):\n\n{text}",
-            )
+    def _generate(self) -> None:
+        self.generate_prompt("structured_text", lambda text: self._load(PERSON, text))
 
-        self.generate_prompt("structured_text", fill)
+    # ── the request ──────────────────────────────────────────────────
 
-    # ── native structured output (sync + async) ──────────────────────
+    def _request(self) -> tuple[str, dict[str, Any], PromptOptions] | None:
+        """The prompt, schema, and options, or None after saying what is wrong."""
+        prompt = self.require_text(self.query_one("#prompt", TextArea).text, "a prompt")
+        if prompt is None:
+            return None
+        schema_text = self.query_one("#schema", TextArea).text
+        problem = _schema_error(schema_text)
+        if problem is None:
+            try:
+                options = self.query_one(PromptOptionsPanel).options()
+            except ValueError as error:
+                problem = str(error)
+        if problem is not None:
+            self.set_result("result", f"[yellow]{escape(problem)}[/yellow]")
+            return None
+        if not self.require_ready():
+            return None
+        return prompt, json.loads(schema_text), options
 
-    def _observed(self, demo: str):
-        """The observability context for one structured-output call. Its tags
-        ride along on the events the call emits."""
-        return call_tags.observed(
-            workflow_id="structured-output", tags={"screen": "structured", "demo": demo}
-        )
+    @staticmethod
+    def _structured_kwargs(prompt: str, schema: dict, options: PromptOptions) -> dict:
+        """Arguments for send_structured_output: images go in a user message,
+        which takes the prompt's place."""
+        kwargs = {
+            "response_schema": schema,
+            "system_prompt": options.system_prompt or None,
+            **options.turn_kwargs(),
+        }
+        if options.images:
+            kwargs["messages"] = [options.user_message(prompt)]
+        else:
+            kwargs["prompt"] = prompt
+        return kwargs
 
-    def _structured_gate(self, client, *, need_async: bool = False) -> str | None:
-        """A yellow message if the engine can't run this call, else None."""
+    @staticmethod
+    def _gate(client: Any, *, need_async: bool = False) -> str | None:
+        """Why this engine cannot run the call, or None."""
         caps = client.capabilities
         if not caps.supports_structured_output:
             return (
-                f"{escape(client.model_name)} does not support native structured output "
-                "(supports_structured_output is False). Try claude, openai, "
-                "openai-responses, google-gemini, or a Claude 4.5+ model on Bedrock."
+                f"{client.model_name} has no native structured output "
+                "(supports_structured_output is False). strict_schema_prompt still works."
             )
         if need_async and not caps.supports_async:
-            return (
-                f"{escape(client.model_name)} has no async client (supports_async is "
-                "False). Pick another engine."
-            )
+            return f"{client.model_name} has no async client (supports_async is False)."
         return None
 
-    def _show_structured(self, payload: dict) -> None:
-        if "unsupported" in payload:
-            self.set_result("result", f"[yellow]{payload['unsupported']}[/yellow]")
-            return
-        result = payload["result"]
-        usage = result.usage
-        data = (
-            json.dumps(result.data, indent=2)
-            if result.data is not None
-            else "(none — data is None on length/refusal; see finish_reason)"
+    def _observed(self, method: str):
+        return call_tags.observed(
+            workflow_id="structured-output", tags={"screen": "structured", "method": method}
         )
-        body = (
-            f"Prompt:\n{payload['prompt']}\n\n"
-            f"{payload['method']} → finish_reason={_finish(result.finish_reason)}\n"
-            f"tokens: {usage.input_tokens or 0} in / {usage.output_tokens or 0} out\n\n"
-            f"Parsed data:\n{data}"
-        )
-        rendered = escape(body)
-        if payload.get("note"):
-            rendered += f"\n\n[dim]— {escape(payload['note'])}[/dim]"
-        self.set_result("result", rendered)
 
-    @on(Button.Pressed, "#structured-output")
-    def _on_structured_output(self) -> None:
-        """Native single-shot extraction: prose in, a parsed dict out, with a
-        normalized finish_reason and token usage — distinct from the older,
-        prompt-engineered strict_schema_prompt above."""
-        if not self.require_ready():
+    # ── native structured output ─────────────────────────────────────
+
+    def _show(self, prompt: str, method: str, outcome: Any) -> None:
+        """Render a result, a gate message (str), or a validation error."""
+        from ai_api_unified import StructuredOutputValidationError
+
+        head = f"Prompt:\n{escape(prompt)}\n\n"
+        if isinstance(outcome, str):
+            self.set_result("result", f"[yellow]{escape(outcome)}[/yellow]")
+        elif isinstance(outcome, StructuredOutputValidationError):
+            usage = outcome.usage
+            tokens = f"{usage.output_tokens or 0} out tokens" if usage else "no usage reported"
+            self.set_result(
+                "result",
+                f"{head}[yellow]The answer did not match the schema: "
+                f"{escape(str(outcome))}[/yellow]\n"
+                f"finish_reason {escape(outcome.finish_reason or 'unknown')} · {tokens}\n\n"
+                f"Raw answer:\n{escape(outcome.raw_text or '(empty)')}",
+            )
+        else:
+            reason = _value(outcome.finish_reason)
+            data = (
+                json.dumps(outcome.data, indent=2)
+                if outcome.data is not None
+                else EMPTY_DATA.get(reason, "No data.")
+            )
+            self.set_result(
+                "result",
+                f"{head}{method} → finish_reason {escape(reason)}\n\n"
+                f"Data:\n{escape(data)}\n\n{results.summary(outcome)}",
+            )
+
+    @on(Button.Pressed, "#send")
+    def _send(self) -> None:
+        request = self._request()
+        if request is None:
             return
+        prompt, schema, options = request
+        kwargs = self._structured_kwargs(prompt, schema, options)
 
-        def call() -> dict:
-            from ai_api_unified import AIFactory
+        def call() -> Any:
+            from ai_api_unified import AIFactory, StructuredOutputValidationError
 
             client = AIFactory.get_ai_completions_client()
-            gate = self._structured_gate(client)
+            gate = self._gate(client)
             if gate:
-                return {"unsupported": gate}
-            model = contact_extraction_class(self._source_text)
-            with self._observed("send_structured_output"):
-                result = client.send_structured_output(
-                    prompt=model.get_prompt(),
-                    response_model=model,
-                    max_response_tokens=2048,
-                )
-            return {
-                "result": result,
-                "prompt": model.get_prompt(),
-                "method": "send_structured_output",
-            }
+                return gate
+            try:
+                with self._observed("send_structured_output"):
+                    return client.send_structured_output(**kwargs)
+            except StructuredOutputValidationError as error:
+                return error
 
         self.run_blocking(
             call,
-            on_success=self._show_structured,
+            on_success=lambda outcome: self._show(prompt, "send_structured_output", outcome),
             description=f"send_structured_output via {state.current_engine(CAPABILITY)}",
         )
 
-    @on(Button.Pressed, "#structured-async")
-    def _on_structured_async(self) -> None:
-        """The async variant: asend_structured_output
-        awaited on Textual's own event loop, with a per-call timeout."""
-        if not self.require_ready():
+    @on(Button.Pressed, "#async")
+    def _send_async(self) -> None:
+        request = self._request()
+        if request is None:
             return
+        prompt, schema, options = request
+        kwargs = self._structured_kwargs(prompt, schema, options)
 
-        async def call() -> dict:
-            from ai_api_unified import AIFactory
+        async def call() -> Any:
+            from ai_api_unified import AIFactory, StructuredOutputValidationError
 
             client = await asyncio.to_thread(AIFactory.get_ai_completions_client)
-            gate = self._structured_gate(client, need_async=True)
+            gate = self._gate(client, need_async=True)
             if gate:
-                return {"unsupported": gate}
-            model = contact_extraction_class(self._source_text)
-            with self._observed("asend_structured_output"):
-                result = await client.asend_structured_output(
-                    prompt=model.get_prompt(),
-                    response_model=model,
-                    max_response_tokens=2048,
-                    request_timeout_seconds=ASYNC_TIMEOUT_SECONDS,
-                )
-            return {
-                "result": result,
-                "prompt": model.get_prompt(),
-                "method": "asend_structured_output",
-                "note": (
-                    "awaited on the event loop via asend_structured_output "
-                    f"(request_timeout_seconds={ASYNC_TIMEOUT_SECONDS})"
-                ),
-            }
+                return gate
+            try:
+                with self._observed("asend_structured_output"):
+                    return await client.asend_structured_output(**kwargs)
+            except StructuredOutputValidationError as error:
+                return error
 
         self.run_awaitable(
             call,
-            on_success=self._show_structured,
+            on_success=lambda outcome: self._show(prompt, "asend_structured_output", outcome),
             description=f"asend_structured_output via {state.current_engine(CAPABILITY)}",
         )
 
-    @on(Button.Pressed, "#limit")
-    def _on_limit(self) -> None:
-        """Show the library rejecting an undersized token budget."""
-        if not self.require_ready():
+    # ── prompt-engineered structured output ──────────────────────────
+
+    def _strict(self, *, max_tokens: int | None = None) -> None:
+        request = self._request()
+        if request is None:
             return
+        prompt, schema, options = request
+        unused = options.not_in_params(max_tokens_taken=True)
+        if unused:
+            self.app.notify(
+                f"strict_schema_prompt ignores {', '.join(unused)}.", severity="warning"
+            )
+        budget = max_tokens or options.max_response_tokens or 2048
+        params = options.params()
 
         def call() -> str:
             from ai_api_unified import AIFactory, StructuredResponseTokenLimitError
 
             client = AIFactory.get_ai_completions_client()
             try:
-                client.strict_schema_prompt(
-                    prompt="anything",
-                    response_model=contact_extraction_class(),
-                    max_response_tokens=64,
+                answer = client.strict_schema_prompt(
+                    prompt=prompt,
+                    response_model=prompt_class(prompt, schema),
+                    max_response_tokens=budget,
+                    other_params=params,
                 )
-            except StructuredResponseTokenLimitError as exc:
-                return f"Library rejected the undersized budget:\n\n{exc}"
-            return "Expected a StructuredResponseTokenLimitError but the call succeeded."
+            except StructuredResponseTokenLimitError as error:
+                return (
+                    f"[yellow]The library refused a {budget}-token budget before "
+                    f"calling the provider:[/yellow]\n\n{escape(str(error))}"
+                )
+            data = json.dumps(answer.model_dump(exclude={"prompt"}), indent=2)
+            return (
+                f"Prompt:\n{escape(prompt)}\n\nstrict_schema_prompt → parsed into "
+                f"{type(answer).__name__}\n\nData:\n{escape(data)}"
+            )
 
         self.run_blocking(
-            call,
-            description="Token-limit guard rail",
+            call, description=f"strict_schema_prompt via {state.current_engine(CAPABILITY)}"
         )
+
+    @on(Button.Pressed, "#strict")
+    def _on_strict(self) -> None:
+        self._strict()
+
+    @on(Button.Pressed, "#limit")
+    def _on_limit(self) -> None:
+        self._strict(max_tokens=GUARD_TOKENS)

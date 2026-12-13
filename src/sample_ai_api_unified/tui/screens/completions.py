@@ -205,7 +205,7 @@ class CompletionsScreen(CapabilityScreen):
                 "off on the Middleware screen to stream.[/yellow]",
             )
             return
-        ignored = options.ignored_by_streaming()
+        ignored = options.not_in_params()
         if ignored:
             self.app.notify(
                 f"Stream ignores {', '.join(ignored)}: send_prompt_streaming has no "

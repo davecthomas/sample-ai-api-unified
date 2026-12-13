@@ -1,8 +1,13 @@
 """Per-call options for a prompt, as the library takes them.
 
-The Completions screen collects these in its options panel. ``params`` builds
-the ``other_params`` every completions call takes, and ``call_kwargs`` adds
-the arguments only ``send_prompt_with_result`` and its async twin take.
+A screen collects these in its options panel. Two call families take them in
+different places:
+
+- ``send_prompt_with_result``, ``send_prompt_streaming``, and ``count_tokens``
+  take ``other_params`` (``params``), plus the arguments in ``call_kwargs``.
+- ``send_conversation`` and ``send_structured_output`` take keyword arguments
+  and a ``provider_options`` dict (``turn_kwargs``), with images as media
+  parts in the user message (``user_message``).
 """
 
 from __future__ import annotations
@@ -32,6 +37,11 @@ class PromptOptions:
     #: ``engine:model`` for this call alone; empty uses the client's model.
     model_pin: str = ""
     images: tuple[Path, ...] = ()
+    #: Conversation and structured calls only.
+    temperature: float | None = None
+    #: Conversation and structured calls only: answer from the primary model,
+    #: without the fallback chain.
+    no_fallback: bool = False
 
     def params(self) -> Any:
         """``AICompletionsPromptParamsBase`` holding the system prompt, thinking
@@ -69,6 +79,44 @@ class PromptOptions:
             "model": self.model_pin or None,
         }
 
+    def turn_kwargs(self) -> dict[str, Any]:
+        """Keyword arguments for ``send_conversation`` and
+        ``send_structured_output``, leaving out what is not set."""
+        from ai_api_unified import AIPromptCacheHint, AIPromptCacheRetention
+
+        provider_options: dict[str, Any] = {}
+        if self.thinking:
+            provider_options["thinking_level"] = self.thinking
+        if self.response_cache:
+            provider_options["cache"] = self.response_cache
+        if self.model_pin:
+            provider_options["model"] = self.model_pin
+        if self.no_fallback:
+            provider_options["fallback"] = "none"
+        kwargs: dict[str, Any] = {
+            "max_response_tokens": self.max_response_tokens,
+            "request_timeout_seconds": self.request_timeout_seconds,
+            "temperature": self.temperature,
+            "provider_options": provider_options or None,
+        }
+        if self.prompt_cache:
+            retention = AIPromptCacheRetention(self.prompt_cache)
+            kwargs["prompt_cache"] = AIPromptCacheHint(retention=retention)
+        return {key: value for key, value in kwargs.items() if value is not None}
+
+    def user_message(self, text: str) -> dict[str, Any]:
+        """A user message holding ``text`` and the attached images."""
+        if not self.images:
+            return {"role": "user", "content": text}
+        from ai_api_unified import media_part
+
+        parts = [{"type": "text", "text": text}]
+        parts += [
+            media_part(path.read_bytes(), image_mime_type(path), filename=path.name)
+            for path in self.images
+        ]
+        return {"role": "user", "content": parts}
+
     def labels(self) -> list[str]:
         """A few words for each option that differs from the default."""
         labels = []
@@ -89,18 +137,24 @@ class PromptOptions:
         if self.images:
             count = len(self.images)
             labels.append(f"{count} image{'s' if count != 1 else ''}")
+        if self.temperature is not None:
+            labels.append(f"temperature {self.temperature:g}")
+        if self.no_fallback:
+            labels.append("no fallback")
         return labels
 
-    def ignored_by_streaming(self) -> list[str]:
-        """The options ``send_prompt_streaming`` has no argument for."""
-        ignored = []
-        if self.max_response_tokens is not None:
-            ignored.append("max tokens")
-        if self.request_timeout_seconds is not None:
-            ignored.append("timeout")
-        if self.model_pin:
-            ignored.append("model pin")
-        return ignored
+    def not_in_params(self, *, max_tokens_taken: bool = False) -> list[str]:
+        """The options ``other_params`` cannot carry, for a call that takes
+        nothing else: ``send_prompt_streaming``, and ``strict_schema_prompt``
+        (which also takes max tokens)."""
+        unused = {
+            "max tokens": self.max_response_tokens is not None and not max_tokens_taken,
+            "timeout": self.request_timeout_seconds is not None,
+            "model pin": bool(self.model_pin),
+            "temperature": self.temperature is not None,
+            "no fallback": self.no_fallback,
+        }
+        return [name for name, is_set in unused.items() if is_set]
 
 
 def image_mime_type(path: Path) -> str:

@@ -34,8 +34,12 @@ It is a demo and a manual test bed for the library, not a library itself.
   with fakes (`tests/speech_fakes.py`)
 - `src/sample_ai_api_unified/prompt_options.py` — the per-call options a prompt
   carries (system prompt, max tokens, timeout, thinking, prompt and response
-  cache, model pin, images), as `other_params` and `send_prompt_with_result`
+  cache, model pin, images, and for conversation and structured calls
+  temperature and no fallback), as `other_params` or as those calls' keyword
   arguments. `tui/widgets/prompt_options.py` is the panel that collects them
+- `src/sample_ai_api_unified/structured_schemas.py` — the Structured screen's
+  templates, and `prompt_class`, which builds the `AIStructuredPrompt` class
+  `strict_schema_prompt` needs from any JSON schema
 - `src/sample_ai_api_unified/results.py` — the lines under an answer that say
   how the library served it, read from an `AIPromptResult`: engine, model,
   pin, tier, tokens, cost, cache hit, thinking, guardrail flags, and fallback

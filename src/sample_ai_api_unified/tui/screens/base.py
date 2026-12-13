@@ -156,6 +156,8 @@ class CapabilityScreen(Vertical):
         if widget_id == "result":
             # Plain text for the app's "y" (copy result) binding.
             self._last_result = content.plain
+            # On a short terminal the response can sit below the controls.
+            self.query_one("#result-scroll").scroll_visible(animate=False)
 
     def report_error(
         self, error: BaseException, *, action: str, result_id: str = "result"
