@@ -30,10 +30,12 @@ OBSERVABILITY_LOGGERS = (
     "ai_api_unified.observability.cost",
 )
 
-# Loggers whose output is also mirrored to the log file (beyond the
-# observability loggers above): the library itself and the Google SDK, so an
-# error like a failed video download is captured with its context.
-_FILE_LOGGERS = OBSERVABILITY_LOGGERS + ("ai_api_unified", "google_genai")
+#: This app's own logger: every failed call (``errors.report``) and warning.
+APP_LOGGER = "sample_ai_api_unified"
+
+# Loggers the log file also records, beyond the observability loggers: the
+# library itself and the Google SDK, for a failure's context, and this app.
+_FILE_LOGGERS = OBSERVABILITY_LOGGERS + ("ai_api_unified", "google_genai", APP_LOGGER)
 
 _BUFFER: deque[str] = deque(maxlen=500)
 # Event records for the Observability screen: this session's events, newest last.
@@ -114,6 +116,12 @@ def install() -> None:
         logger.propagate = os.environ.get("SAMPLE_APP_RAW_LOGS", "") == "1"
     for noisy in ("httpx", "google_genai", "presidio-analyzer", "ai_api_unified"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
+    # The app's log lines go to the log file only, never over the TUI. The
+    # NullHandler stops Python printing warnings to stderr when no file is set.
+    app_logger = logging.getLogger(APP_LOGGER)
+    app_logger.setLevel(logging.INFO)
+    app_logger.propagate = os.environ.get("SAMPLE_APP_RAW_LOGS", "") == "1"
+    app_logger.addHandler(logging.NullHandler())
     _installed = True
 
 

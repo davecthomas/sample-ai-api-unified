@@ -1,4 +1,4 @@
-"""Play TTS audio through the speakers (play only — no file is kept)."""
+"""Play generated audio through a command-line player."""
 
 from __future__ import annotations
 
@@ -34,20 +34,23 @@ def _player_command(path: Path) -> list[str] | None:
     return None
 
 
-def play_audio(audio: bytes) -> None:
-    """Play audio through the OS default player; silent no-op if none is found."""
+def play_audio(audio: bytes) -> Path | None:
+    """Play audio through a command-line player, then delete the temporary file.
+
+    Returns None when it played, or the saved file's path when no player is
+    installed, so the caller can say where the audio is.
+    """
     if not audio:
-        return
-    suffix = _sniff_extension(audio)
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as handle:
+        return None
+    with tempfile.NamedTemporaryFile(suffix=_sniff_extension(audio), delete=False) as handle:
         handle.write(audio)
         temp_path = Path(handle.name)
+    command = _player_command(temp_path)
+    if command is None:
+        _LOGGER.warning("No audio player found; audio saved to %s", temp_path)
+        return temp_path
     try:
-        command = _player_command(temp_path)
-        if command is None:
-            _LOGGER.warning("No audio player found; audio left at %s", temp_path)
-            return
         subprocess.run(command, check=False)
     finally:
-        if _player_command(temp_path) is not None:
-            temp_path.unlink(missing_ok=True)
+        temp_path.unlink(missing_ok=True)
+    return None

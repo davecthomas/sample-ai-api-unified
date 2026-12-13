@@ -19,9 +19,9 @@ from textual.css.query import NoMatches
 from textual.timer import Timer
 from textual.widgets import Button, Input, Label, Select, Static, Switch
 
-from ... import catalog, speech, state
+from ... import catalog, errors, speech, state
 from ..modals import ChoiceModal
-from .base import CapabilityScreen, format_call_error
+from .base import CapabilityScreen
 
 CAPABILITY = "speech_to_speech"
 IDLE_HINT = (
@@ -35,11 +35,12 @@ IDLE_HINT = (
 def min_python(selector: str) -> tuple[int, int] | None:
     """The oldest Python the engine's extra installs on, from the library's
     registry: Nova Sonic's AWS SDK needs 3.12, OpenAI Realtime runs on 3.11."""
-    try:
-        from ai_api_unified.ai_provider_registry import get_ai_provider_spec
+    from ai_api_unified.ai_provider_exceptions import AiProviderConfigurationError
+    from ai_api_unified.ai_provider_registry import get_ai_provider_spec
 
+    try:
         return get_ai_provider_spec(CAPABILITY, selector).tuple_min_python
-    except Exception:  # noqa: BLE001 - an unknown engine: let the library report it
+    except AiProviderConfigurationError:  # an unknown engine: the library reports it later
         return None
 
 
@@ -374,7 +375,7 @@ class SpeechToSpeechScreen(CapabilityScreen):
         transcript = live.transcript.render() if live is not None else ""
         parts = [transcript] if transcript else []
         if error is not None:
-            parts.append(format_call_error(error) + _device_hint(error))
+            parts.append(errors.report(error, action="The speech session").markup())
         self.set_result("result", "\n\n".join(parts) or "[dim]No speech was heard.[/dim]")
         self._redraw_status(live, ended=True)
 
@@ -440,15 +441,3 @@ class SpeechToSpeechScreen(CapabilityScreen):
             self.query_one("#s2s-status", Static).update("  ·  ".join(parts))
         except NoMatches:
             pass
-
-
-def _device_hint(error: BaseException) -> str:
-    """A next step for the audio-device errors a first run tends to hit."""
-    text = f"{type(error).__name__} {error}".lower()
-    if "portaudio" in text or "sounddevice" in text:
-        return (
-            "\n[yellow]The mic and speakers go through PortAudio. On Linux install "
-            "libportaudio2; on macOS give your terminal microphone access in System "
-            "Settings > Privacy & Security > Microphone.[/yellow]"
-        )
-    return ""

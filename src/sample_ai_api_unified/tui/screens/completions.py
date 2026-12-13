@@ -10,7 +10,7 @@ from textual.widgets import Button, Input, Static
 
 from ... import catalog, fallback, samples, state
 from ..modals import ChoiceModal
-from .base import CapabilityScreen, format_call_error
+from .base import CapabilityScreen
 
 CAPABILITY = "completions"
 
@@ -535,7 +535,7 @@ class CompletionsScreen(CapabilityScreen):
                     "result",
                     escape(_batch_results_text(job, results, prompt_by_id)),
                 )
-            except Exception as error:  # noqa: BLE001 - report any provider/config error
-                self.app.call_from_thread(self.set_result, "result", format_call_error(error))
+            except Exception as error:  # noqa: BLE001 - the error boundary for the batch
+                self.app.call_from_thread(self.report_error, error, action="The batch")
 
         self.run_worker(worker, thread=True, exclusive=False, exit_on_error=False)

@@ -258,8 +258,7 @@ async def test_capability_error_reads_as_a_capability_note(offline_env, monkeypa
         await pilot.app.workers.wait_for_complete()
         await pilot.pause()
         out = _rendered(screen)
-        assert "[yellow]" in out and "[red]" not in out
-        assert "capability gate" in out
+        assert "This engine does not do that" in out and "Unexpected" not in out
         assert "per-call timeouts are not supported" in out
 
 

@@ -25,7 +25,7 @@ from textual.containers import Horizontal
 from textual.widgets import Button, Input, Static
 
 from ... import fallback, state
-from .base import CapabilityScreen, format_call_error
+from .base import CapabilityScreen
 
 # send_conversation is a method on the completions client, so this screen gates
 # on the completions engine like the other completion-backed screens.
@@ -292,8 +292,8 @@ class ConversationScreen(CapabilityScreen):
                 "result",
                 self._render_transcript(turn, note=note, route=fallback.route_note(client)),
             )
-        except Exception as error:  # noqa: BLE001 - surface any provider/config error
-            self.set_result("result", format_call_error(error))
+        except Exception as error:  # noqa: BLE001 - the error boundary for the turn
+            self.report_error(error, action="The conversation turn")
         finally:
             self._busy = False
 
@@ -367,8 +367,8 @@ class ConversationScreen(CapabilityScreen):
 
             steps = await asyncio.to_thread(run_loop)
             self.set_result("result", self._render_tool_steps(steps) + fallback.route_note(client))
-        except Exception as error:  # noqa: BLE001 - surface any provider/config error
-            self.set_result("result", format_call_error(error))
+        except Exception as error:  # noqa: BLE001 - the error boundary for the tool loop
+            self.report_error(error, action="The tool-use demo")
         finally:
             self._busy = False
 
@@ -429,8 +429,8 @@ class ConversationScreen(CapabilityScreen):
                 "ai_fallback_event=failover on "
                 "ai_api_unified.completions.ai_fallback_completions.",
             )
-        except Exception as error:  # noqa: BLE001 - surface any provider/config error
-            self.set_result("result", format_call_error(error))
+        except Exception as error:  # noqa: BLE001 - the error boundary for the demo
+            self.report_error(error, action="The failover demo")
         finally:
             self._busy = False
 

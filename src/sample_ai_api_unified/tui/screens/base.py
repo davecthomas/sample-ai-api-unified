@@ -16,49 +16,18 @@ from typing import Any, Awaitable, Callable
 
 from textual.app import ComposeResult
 from textual.containers import Vertical, VerticalScroll
+from rich.errors import MarkupError
 from rich.markup import escape
 from rich.text import Text
 from textual.css.query import NoMatches
 from textual.widgets import Collapsible, Label, Static
 from textual.worker import WorkerFailed
 
-from ... import call_tags
+from ... import call_tags, errors
 from ..widgets import ObservabilityLog
 
-
-def _capability_error_class() -> type[BaseException] | None:
-    """The library's typed capability error, or None on an older library."""
-    try:
-        from ai_api_unified import AiProviderCapabilityUnsupportedError
-    except ImportError:
-        return None
-    return AiProviderCapabilityUnsupportedError
-
-
-def format_call_error(error: BaseException) -> str:
-    """Rich markup for a failed library call, shared by every screen.
-
-    ``AiProviderCapabilityUnsupportedError`` is how the library reports a
-    verified gap — a call the configured engine does not implement, such as a
-    per-call timeout on Bedrock (boto3 has no request-level timeout) or an async
-    variant on an engine with no async SDK. That is a capability answer rather
-    than a failure, so it reads yellow like the app's other capability notes.
-    Everything else is red, with the ``AiProviderRequestError.status_code``
-    (library 2.15) appended when present so 429/5xx/529 are distinguishable
-    across engines.
-    """
-    detail = f"{type(error).__name__}: {error}"
-    capability_error = _capability_error_class()
-    if capability_error is not None and isinstance(error, capability_error):
-        return (
-            f"[yellow]{escape(detail)}\n"
-            "(the library's typed capability gate — this engine does not implement "
-            "that call)[/yellow]"
-        )
-    status_code = getattr(error, "status_code", None)
-    if status_code is not None:
-        detail += f" (status_code={status_code})"
-    return f"[red]{escape(detail)}[/red]"
+#: What a runner does with its result when the caller names no handler.
+ShowResult = Callable[[Any], None]
 
 
 class CapabilityScreen(Vertical):
@@ -101,33 +70,64 @@ class CapabilityScreen(Vertical):
         return super().run_worker(call_tags.bind(work), *args, **kwargs)
 
     def set_result(self, widget_id: str, text: str) -> None:
-        # Guard against a worker completing after the user navigated away and
-        # this screen (and its widgets) were removed.
+        """Show ``text`` (Rich markup) in a result widget.
+
+        Text that is not valid markup, such as a provider answer holding
+        ``[/]``, is shown as it is. A screen the user has left shows nothing.
+        """
         if not self.is_mounted:
             return
         try:
-            self.query_one(f"#{widget_id}", Static).update(text)
+            content = Text.from_markup(text)
+        except MarkupError:
+            content = Text(text)
+        try:
+            self.query_one(f"#{widget_id}", Static).update(content)
         except NoMatches:
             return
         if widget_id == "result":
-            # Store the markup-free text so "y" can copy it to the clipboard.
-            try:
-                self._last_result = Text.from_markup(text).plain
-            except Exception:
-                self._last_result = text
+            # Plain text for the app's "y" (copy result) binding.
+            self._last_result = content.plain
+
+    def report_error(
+        self, error: BaseException, *, action: str, result_id: str = "result"
+    ) -> errors.CallError:
+        """Log a failed call and show it in the result pane."""
+        described = errors.report(error, action=action)
+        self.set_result(result_id, described.markup())
+        return described
+
+    def _deliver(
+        self, value: Any, on_success: ShowResult | None, *, action: str, result_id: str
+    ) -> None:
+        """Hand a finished call's value to ``on_success``, or show it as text.
+
+        A failure while rendering is reported like a failed call, so the pane
+        never stays on its "Working…" line.
+        """
+        if not self.is_mounted:
+            return
+        try:
+            if on_success is None:
+                self.set_result(result_id, str(value))
+            else:
+                on_success(value)
+        except Exception as error:  # noqa: BLE001 - the error boundary for rendering
+            self.report_error(error, action=f"Showing the result of {action}", result_id=result_id)
 
     def run_blocking(
         self,
         call: Callable[[], Any],
         *,
-        on_success: Callable[[Any], None],
+        on_success: ShowResult | None = None,
         description: str = "Working",
         result_id: str = "result",
     ) -> None:
         """Run a blocking library call in a thread worker, then report back.
 
-        The library stays synchronous; Textual's thread worker keeps the UI
-        responsive and delivers success/error back on the app thread.
+        A thread worker keeps the UI responsive while the call blocks. The
+        value goes to ``on_success``, or is shown as text when there is none;
+        a failure goes through ``report_error``.
         """
         self.set_result(result_id, f"[dim]{description}…[/dim]")
         # Read the tags now, when the user started the action.
@@ -142,10 +142,9 @@ class CapabilityScreen(Vertical):
             try:
                 value = await worker_obj.wait()
             except WorkerFailed as failed:
-                self.set_result(result_id, format_call_error(failed.error))
+                self.report_error(failed.error, action=description, result_id=result_id)
                 return
-            if self.is_mounted:
-                on_success(value)
+            self._deliver(value, on_success, action=description, result_id=result_id)
 
         self.run_worker(runner(), exclusive=False, exit_on_error=False)
 
@@ -153,27 +152,25 @@ class CapabilityScreen(Vertical):
         self,
         make_coro: Callable[[], Awaitable[Any]],
         *,
-        on_success: Callable[[Any], None],
+        on_success: ShowResult | None = None,
         description: str = "Working",
         result_id: str = "result",
     ) -> None:
         """Await an async library call (``asend_*``) on Textual's event loop.
 
-        The async variants added in library 2.14/2.15 yield the loop during
-        network I/O, so no thread is needed and the UI stays live. ``make_coro``
-        is called inside the worker so the coroutine is created on the loop that
-        awaits it.
+        The async calls yield the loop during network I/O, so no thread is
+        needed. ``make_coro`` is called inside the worker, so the coroutine is
+        created on the loop that awaits it.
         """
         self.set_result(result_id, f"[dim]{description}…[/dim]")
 
         async def runner() -> None:
             try:
                 value = await make_coro()
-            except Exception as error:  # noqa: BLE001 - report any provider/config error
-                self.set_result(result_id, format_call_error(error))
+            except Exception as error:  # noqa: BLE001 - the error boundary for the call
+                self.report_error(error, action=description, result_id=result_id)
                 return
-            if self.is_mounted:
-                on_success(value)
+            self._deliver(value, on_success, action=description, result_id=result_id)
 
         self.run_worker(runner(), exclusive=False, exit_on_error=False)
 
@@ -202,11 +199,10 @@ class CapabilityScreen(Vertical):
                     self.app.call_from_thread(
                         self._render_stream, result_id, prefix, "".join(parts), len(parts), False
                     )
-            except Exception as error:  # noqa: BLE001 - report any provider/config error
-                # format_call_error escapes the message, so a provider error
-                # containing brackets (e.g. an unmatched Rich tag) cannot itself
-                # fail to render.
-                self.app.call_from_thread(self.set_result, result_id, format_call_error(error))
+            except Exception as error:  # noqa: BLE001 - the error boundary for the stream
+                self.app.call_from_thread(
+                    self.report_error, error, action=description, result_id=result_id
+                )
                 return
             self.app.call_from_thread(
                 self._render_stream, result_id, prefix, "".join(parts), len(parts), True
