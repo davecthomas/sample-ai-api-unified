@@ -190,6 +190,31 @@ def set_context(
     )
 
 
+@contextmanager
+def observed(
+    *,
+    workflow_id: str,
+    tags: Mapping[str, str] | None = None,
+    caller_id: str = "sample-app",
+    session_id: str = "tui",
+) -> Iterator[None]:
+    """The observability context for the calls inside the block.
+
+    It keeps the customer and project tags already in context, and restores
+    the previous context on the way out, so a worker thread that runs another
+    call later does not carry this one's workflow and tags onto it.
+    """
+    from ai_api_unified.middleware import reset_observability_context
+
+    token = set_context(
+        caller_id=caller_id, session_id=session_id, workflow_id=workflow_id, tags=tags
+    )
+    try:
+        yield
+    finally:
+        reset_observability_context(token)
+
+
 def propagate(fn: Callable[..., Any]) -> Callable[..., Any]:
     """``fn`` run in a copy of this thread's context, for a thread pool.
 

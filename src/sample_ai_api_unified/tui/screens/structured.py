@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 from rich.markup import escape
@@ -10,7 +11,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.widgets import Button
 
-from ... import state
+from ... import call_tags, state
 from ...structured_schemas import contact_extraction_class, trip_plan_class
 from .base import CapabilityScreen
 
@@ -91,21 +92,11 @@ class StructuredScreen(CapabilityScreen):
 
     # ── native structured output (sync + async) ──────────────────────
 
-    def _tags(self, demo: str):
-        """Set the observability context for one structured-output call.
-
-        Observability tags (library 2.14) ride along on the events the call
-        emits and are visible in the observability pane. Returns the token the
-        caller must reset so the context does not leak onto the next call.
-        """
-        from ... import call_tags
-
-        # set_context keeps the customer and project tags already in context.
-        return call_tags.set_context(
-            caller_id="sample-app",
-            session_id="tui",
-            workflow_id="structured-output",
-            tags={"screen": "structured", "demo": demo},
+    def _observed(self, demo: str):
+        """The observability context for one structured-output call. Its tags
+        ride along on the events the call emits."""
+        return call_tags.observed(
+            workflow_id="structured-output", tags={"screen": "structured", "demo": demo}
         )
 
     def _structured_gate(self, client, *, need_async: bool = False) -> str | None:
@@ -120,8 +111,7 @@ class StructuredScreen(CapabilityScreen):
         if need_async and not caps.supports_async:
             return (
                 f"{escape(client.model_name)} has no async client (supports_async is "
-                "False). Bedrock has no async boto3 client; try claude, openai, "
-                "openai-responses, or google-gemini."
+                "False). Pick another engine."
             )
         return None
 
@@ -157,22 +147,18 @@ class StructuredScreen(CapabilityScreen):
 
         def call() -> dict:
             from ai_api_unified import AIFactory
-            from ai_api_unified.middleware import reset_observability_context
 
             client = AIFactory.get_ai_completions_client()
             gate = self._structured_gate(client)
             if gate:
                 return {"unsupported": gate}
             model = contact_extraction_class(self._source_text)
-            token = self._tags("send_structured_output")
-            try:
+            with self._observed("send_structured_output"):
                 result = client.send_structured_output(
                     prompt=model.get_prompt(),
                     response_model=model,
                     max_response_tokens=2048,
                 )
-            finally:
-                reset_observability_context(token)
             return {
                 "result": result,
                 "prompt": model.get_prompt(),
@@ -194,23 +180,19 @@ class StructuredScreen(CapabilityScreen):
 
         async def call() -> dict:
             from ai_api_unified import AIFactory
-            from ai_api_unified.middleware import reset_observability_context
 
-            client = AIFactory.get_ai_completions_client()
+            client = await asyncio.to_thread(AIFactory.get_ai_completions_client)
             gate = self._structured_gate(client, need_async=True)
             if gate:
                 return {"unsupported": gate}
             model = contact_extraction_class(self._source_text)
-            token = self._tags("asend_structured_output")
-            try:
+            with self._observed("asend_structured_output"):
                 result = await client.asend_structured_output(
                     prompt=model.get_prompt(),
                     response_model=model,
                     max_response_tokens=2048,
                     request_timeout_seconds=ASYNC_TIMEOUT_SECONDS,
                 )
-            finally:
-                reset_observability_context(token)
             return {
                 "result": result,
                 "prompt": model.get_prompt(),

@@ -158,12 +158,10 @@ def describe(item: Item, prompt: str) -> Description:
 
 def with_deadline(call: Callable[..., Any], seconds: float) -> Any:
     """``call(request_timeout_seconds=seconds)``, or ``call()`` on an engine
-    that cannot take a per-call timeout (Bedrock: boto3 has none), which the
-    library reports as AiProviderCapabilityUnsupportedError."""
-    try:
-        from ai_api_unified import AiProviderCapabilityUnsupportedError
-    except ImportError:
-        return call()
+    that cannot take a per-call timeout, which the library reports as
+    AiProviderCapabilityUnsupportedError."""
+    from ai_api_unified import AiProviderCapabilityUnsupportedError
+
     try:
         return call(request_timeout_seconds=seconds)
     except AiProviderCapabilityUnsupportedError:
@@ -217,18 +215,9 @@ def _tagged(case: Case, engine: str, call: Callable[[], Any]) -> Callable[[], An
     keeps the customer and project tags already set (``call_tags``)."""
 
     def run() -> Any:
-        from ai_api_unified.middleware import reset_observability_context
-
-        token = call_tags.set_context(
-            caller_id="sample-app",
-            session_id="tui",
-            workflow_id="classification",
-            tags={"screen": "classification", "case": case.key, "engine": engine},
-        )
-        try:
+        tags = {"screen": "classification", "case": case.key, "engine": engine}
+        with call_tags.observed(workflow_id="classification", tags=tags):
             return call()
-        finally:
-            reset_observability_context(token)
 
     context = contextvars.copy_context()
     return lambda: context.run(run)

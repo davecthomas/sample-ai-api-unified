@@ -15,14 +15,13 @@ from . import catalog, envfile
 
 @contextlib.contextmanager
 def temp_env(**overrides: str):
-    """Apply env-var overrides for the duration of a call, then restore them.
+    """Set environment variables inside the block, then restore them.
 
-    Used to run a Google call that needs api-key auth (e.g. video download via
-    the Files API, or multimodal media embeddings) under a temporary config
-    without persisting anything to ``.env``, so a cancelled or failed call never
-    changes the user's saved defaults. The library reads these from the
-    environment on each factory call. (Single-user app: the override is
-    process-global for the call's duration, which is fine here.)
+    The override is process-wide, so keep the block to building a client. The
+    Google clients read GOOGLE_AUTH_METHOD from the environment when they are
+    built, and a call's ``config=`` document does not reach that setting, so
+    API-key auth for one call (the Files API, media embeddings) is set here.
+    Nothing is written to ``.env``.
     """
     previous = {name: os.environ.get(name) for name in overrides}
     os.environ.update(overrides)

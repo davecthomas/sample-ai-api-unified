@@ -115,6 +115,23 @@ def test_set_context_keeps_the_tags_already_in_context():
         assert tags_now() == {"customer_id": "cus_acme"}
 
 
+def test_observed_restores_the_context_it_replaced():
+    with call_tags.tagged({"customer_id": "cus_acme"}):
+        before = get_observability_context()
+        with call_tags.observed(workflow_id="classification", tags={"screen": "classification"}):
+            assert tags_now() == {"customer_id": "cus_acme", "screen": "classification"}
+            assert get_observability_context().workflow_id == "classification"
+        assert get_observability_context() == before
+
+
+def test_observed_restores_the_context_when_the_call_fails():
+    before = get_observability_context()
+    with pytest.raises(RuntimeError):
+        with call_tags.observed(workflow_id="observability-demo"):
+            raise RuntimeError("the provider failed")
+    assert get_observability_context() == before
+
+
 def test_propagate_carries_the_tags_into_pool_threads():
     with call_tags.tagged({"project_name": "doc-search"}):
         with ThreadPoolExecutor(3) as pool:

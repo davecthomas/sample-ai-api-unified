@@ -312,29 +312,18 @@ class CapabilityScreen(Vertical):
     def generate_prompt(self, kind: str, fill: Callable[[str], None]) -> None:
         """Generate a fresh prompt of ``kind`` via the completions API.
 
-        Generation uses the completions engine regardless of this screen's own
-        capability, so it gates on completions readiness and passes the result
-        to ``fill``. The call runs under a ``prompt-generation`` observability
-        context (reset afterwards so it does not leak onto later calls sharing
-        the worker thread), and on success reveals the observability pane when
-        observability is enabled so the events the call emitted are visible.
+        Generation uses the completions engine whatever this screen's own
+        capability, so it checks completions readiness, and passes the text to
+        ``fill``. The call runs under a ``prompt-generation`` observability
+        context. When observability is on, the pane opens to show its events.
         """
         if not self.require_ready("completions"):
             return
         from ... import promptgen
 
         def call() -> str:
-            from ai_api_unified.middleware import reset_observability_context
-
-            token = call_tags.set_context(
-                caller_id="sample-app", session_id="tui", workflow_id="prompt-generation"
-            )
-            try:
+            with call_tags.observed(workflow_id="prompt-generation"):
                 return promptgen.generate_prompt(kind)
-            finally:
-                # Reset so the worker thread does not carry this context onto the
-                # next call that reuses the thread (it would mislabel that call).
-                reset_observability_context(token)
 
         def on_success(text: str) -> None:
             fill(text)

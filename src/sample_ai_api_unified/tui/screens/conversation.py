@@ -154,8 +154,7 @@ class ConversationScreen(CapabilityScreen):
         if need_async and not caps.supports_async:
             return (
                 f"{escape(client.model_name)} has no async client (supports_async is "
-                "False). Bedrock has no async SDK; try claude, openai, openai-responses, "
-                "or google-gemini."
+                "False). Pick another engine."
             )
         return None
 
@@ -231,7 +230,8 @@ class ConversationScreen(CapabilityScreen):
         from ai_api_unified import RETRY_POLICY_NONE, AIFactory
 
         try:
-            client = AIFactory.get_ai_completions_client()
+            # Building a client can check the model over the network.
+            client = await asyncio.to_thread(AIFactory.get_ai_completions_client)
             gate = self._engine_gate(client, need_async=use_async)
             if gate:
                 self.set_result("result", f"[yellow]{gate}[/yellow]")
@@ -302,7 +302,8 @@ class ConversationScreen(CapabilityScreen):
         from ai_api_unified import AiFallbackCompletions, AIFactory, AITool
 
         try:
-            client = AIFactory.get_ai_completions_client()
+            # Building a client can check the model over the network.
+            client = await asyncio.to_thread(AIFactory.get_ai_completions_client)
             gate = self._engine_gate(client)
             if gate:
                 self.set_result("result", f"[yellow]{gate}[/yellow]")
@@ -387,7 +388,8 @@ class ConversationScreen(CapabilityScreen):
 
         engine = state.current_engine(CAPABILITY)
         try:
-            client = AIFactory.get_ai_completions_client(
+            client = await asyncio.to_thread(
+                AIFactory.get_ai_completions_client,
                 completions_engine=engine,
                 model_name=FAILOVER_DEMO_MODEL,
                 fallbacks=[(fallback.GEMINI_FALLBACK_ENGINE, fallback.GEMINI_FALLBACK_MODEL)],
