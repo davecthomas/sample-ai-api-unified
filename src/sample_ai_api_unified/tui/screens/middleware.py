@@ -204,18 +204,15 @@ class MiddlewareScreen(CapabilityScreen):
 
         def call() -> str:
             from ai_api_unified import AIFactory
-            from ... import call_tags
 
-            call_tags.set_context(
-                caller_id="sample-app", session_id="tui", workflow_id="observability-demo"
-            )
-            obs.clear()
-            client = AIFactory.get_ai_completions_client()
-            reply = client.send_prompt("Reply with the single word: observed")
-            events = obs.all_events()
+            before = obs.event_count()
+            with call_tags.observed(workflow_id="observability-demo"):
+                client = AIFactory.get_ai_completions_client()
+                reply = client.send_prompt("Reply with the single word: observed")
+            captured = obs.event_count() - before
             return (
-                f"Model replied: {reply.strip()}\n\n"
-                f"Captured {len(events)} observability events (metadata only). "
+                f"Model replied: {escape(reply.strip())}\n\n"
+                f"Captured {captured} observability events (metadata only). "
                 "They are in the observability pane below (expanded for you; "
                 "toggle with 'o')."
             )

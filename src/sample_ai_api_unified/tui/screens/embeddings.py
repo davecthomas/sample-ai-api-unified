@@ -228,25 +228,20 @@ class EmbeddingsScreen(CapabilityScreen):
                 )
                 from ai_api_unified.util import similarity_score
 
-                # Run with the google-gemini multimodal model (and api-key auth
-                # for service-account users) only for this call — nothing is
-                # persisted, so a cancelled or failed demo never changes the
-                # user's saved embeddings defaults.
-                cap = catalog.CAPABILITIES[CAPABILITY]
-                overrides = {cap.engine_env: "google-gemini", cap.model_env: MULTIMODAL_MODEL}
-                if temp_api_key:
-                    overrides["GOOGLE_AUTH_METHOD"] = "api_key"
+                # The multimodal model, for this call only; the saved embeddings
+                # engine and model are unchanged. A service-account user gets a
+                # client built with API-key auth, which media embeddings need.
+                overrides = {"GOOGLE_AUTH_METHOD": "api_key"} if temp_api_key else {}
                 with state.temp_env(**overrides):
-                    client = AIFactory.get_ai_embedding_client()
-                    image_bytes = image_path.read_bytes()
-                    params = AIEmbeddingsMultimodalParams(
-                        text=samples.MULTIMODAL_CAPTION,
-                        included_types=[SupportedDataType.IMAGE],
-                        included_data=[image_bytes],
-                        included_mime_types=["image/png"],
-                    )
-                    result = client.generate_embeddings_multimodal(params)
-                    text_result = client.generate_embeddings(samples.MULTIMODAL_CAPTION)
+                    client = AIFactory.get_ai_embedding_client("google-gemini", MULTIMODAL_MODEL)
+                params = AIEmbeddingsMultimodalParams(
+                    text=samples.MULTIMODAL_CAPTION,
+                    included_types=[SupportedDataType.IMAGE],
+                    included_data=[image_path.read_bytes()],
+                    included_mime_types=["image/png"],
+                )
+                result = client.generate_embeddings_multimodal(params)
+                text_result = client.generate_embeddings(samples.MULTIMODAL_CAPTION)
                 score = similarity_score(result, text_result)
                 config = "google-gemini + gemini-embedding-2"
                 if temp_api_key:

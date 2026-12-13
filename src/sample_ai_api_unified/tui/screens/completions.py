@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from rich.markup import escape
 from textual import on
 from textual.app import ComposeResult
@@ -20,10 +22,9 @@ CAPABILITY = "completions"
 BATCH_TIMEOUT_SECONDS = 300.0
 BATCH_POLL_SECONDS = 15.0
 
-# Per-call request timeouts (library 2.14). The short option is deliberately
-# below a normal round trip so the timeout error is easy to see; Bedrock has no
-# request-level timeout in boto3 and answers any of these with the typed
-# capability error.
+# Per-call request timeouts. The shortest is below a normal round trip, so the
+# timeout error is easy to see. An engine that cannot take one answers with
+# AiProviderCapabilityUnsupportedError.
 TIMEOUT_CHOICES: list[tuple[str, float]] = [
     ("0.5s — shorter than a normal round trip; expect a timeout", 0.5),
     ("5s", 5.0),
@@ -226,7 +227,7 @@ class CompletionsScreen(CapabilityScreen):
         async def call() -> dict:
             from ai_api_unified import AIFactory
 
-            client = AIFactory.get_ai_completions_client()
+            client = await asyncio.to_thread(AIFactory.get_ai_completions_client)
             if not client.capabilities.supports_async:
                 return {"unsupported": client.model_name}
             return {"reply": await client.asend_prompt(prompt)}
@@ -236,8 +237,7 @@ class CompletionsScreen(CapabilityScreen):
                 self.set_result(
                     "result",
                     f"[yellow]{escape(payload['unsupported'])} has no async client "
-                    "(supports_async is False). Bedrock has no async boto3 client; try "
-                    "claude, openai, openai-responses, or google-gemini.[/yellow]",
+                    "(supports_async is False). Pick another engine.[/yellow]",
                 )
                 return
             self.set_result(

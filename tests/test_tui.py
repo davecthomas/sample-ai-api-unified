@@ -322,7 +322,10 @@ async def test_obs_demo_expands_the_pane(offline_env, monkeypatch, tmp_path):
 
     from textual.widgets import Collapsible
 
+    from sample_ai_api_unified import obs
+
     async with SampleApp().run_test(size=(120, 50)) as pilot:
+        obs._RECORDS.append({"event": "ai_api_call_cost", "usd_cost": "0.01"})
         pilot.app.show_screen("middleware")
         await pilot.pause()
         assert pilot.app.query_one("#obs-panel", Collapsible).collapsed is True
@@ -330,6 +333,9 @@ async def test_obs_demo_expands_the_pane(offline_env, monkeypatch, tmp_path):
         await pilot.app.workers.wait_for_complete()
         await pilot.pause()
         assert pilot.app.query_one("#obs-panel", Collapsible).collapsed is False
+        # The demo counts its own events and leaves the session's records,
+        # which the Observability screen totals, in place.
+        assert {"event": "ai_api_call_cost", "usd_cost": "0.01"} in obs.records()
 
 
 async def test_copy_result_copies_markup_free_error_text(offline_env, monkeypatch):

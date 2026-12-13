@@ -78,18 +78,17 @@ class VideosScreen(CapabilityScreen):
         def call() -> str:
             from ai_api_unified import AIBaseVideoProperties, AIFactory
 
-            # For a service-account user, run the whole generate+download under a
-            # temporary api-key override so the Files API download works; restore
-            # after. Nothing is persisted to .env.
+            # A service-account user gets a client built with API-key auth, so
+            # the Files API download works. The client keeps its auth after.
             overrides = {"GOOGLE_AUTH_METHOD": "api_key"} if temp_api_key else {}
             with state.temp_env(**overrides):
                 client = AIFactory.get_ai_video_client()
-                properties = AIBaseVideoProperties(
-                    output_dir=paths.VIDEOS_OUTPUT_DIR,
-                    timeout_seconds=1200,
-                    poll_interval_seconds=10,
-                )
-                result = client.generate_video(prompt, properties)
+            properties = AIBaseVideoProperties(
+                output_dir=paths.VIDEOS_OUTPUT_DIR,
+                timeout_seconds=1200,
+                poll_interval_seconds=10,
+            )
+            result = client.generate_video(prompt, properties)
             lines = [
                 f"Prompt:\n{escape(prompt)}\n",
                 f"Job {escape(str(result.job.job_id))} status: {escape(str(result.job.status))}",
