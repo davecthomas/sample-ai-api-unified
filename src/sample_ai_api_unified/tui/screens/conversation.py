@@ -1,17 +1,18 @@
-"""Conversation capability screen: multi-turn chat, a tool-use loop, and async.
+"""Conversation screen: multi-turn chat, a tool-use loop, and async.
 
-Exercises the library's engine-agnostic conversation API.
-``send_conversation`` sends one turn and returns an ``AITurnResult`` (text,
-tool_calls, normalized finish_reason, token usage); the caller owns the tool
-loop via ``extend_messages_with_turn`` and ``build_tool_result_message``.
-``asend_conversation`` is the async variant, run here on Textual's own event
-loop. A "fail-fast" turn adds the per-call knobs — ``request_timeout_seconds``
-and ``provider_options`` carrying the reserved ``retry_policy`` override — so
-one call gets a single attempt without changing the app-wide policy. A
-"failover" turn sends to a primary with a model id that does not
-exist and a Gemini fallback, so a real 404 shows the chain moving the request.
-Tool use and async are capability-gated (``supports_tool_use`` / ``supports_async``) and
-report clearly when the active engine lacks them.
+``send_conversation`` sends one turn and returns an ``AITurnResult``: text,
+tool calls, a finish reason, usage, and the envelope ``results.summary``
+reads. The caller owns the history: ``extend_messages_with_turn`` appends a
+turn, and ``build_tool_result_message`` answers a tool call.
+``asend_conversation`` is the async twin, awaited on Textual's event loop.
+
+Chat turns take the options panel, built-in tools included. A turn whose
+finish reason is ``paused`` (Claude stopped a long built-in tool run) resumes
+with Continue, which sends the history again with no new message. A
+fail-fast turn adds ``request_timeout_seconds`` and the reserved
+``retry_policy`` provider option, so one call gets a single attempt. The
+failover demo sends to a model id that does not exist, with a Gemini
+fallback, so a real 404 moves the request down the chain.
 """
 
 from __future__ import annotations
@@ -24,7 +25,9 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.widgets import Button, Input
 
-from ... import fallback, state
+from ... import fallback, results, state
+from ...prompt_options import PromptOptions
+from ..widgets import PromptOptionsPanel
 from .base import CapabilityScreen
 
 # send_conversation is a method on the completions client, so this screen gates
@@ -38,6 +41,7 @@ TOOL_SYSTEM_PROMPT = (
 SAMPLE_MESSAGE = "In two sentences, what is a Merkle tree and why is it useful?"
 TOOL_DEMO_MESSAGE = "Summarize the status of ticket VL-123 in one sentence."
 MAX_TOOL_ITERATIONS = 4
+MAX_RESPONSE_TOKENS = 1024
 
 # "Fail fast" turn: a per-call deadline plus the per-call retry override
 # provider_options is the engine-specific escape hatch and
@@ -99,13 +103,17 @@ class ConversationScreen(CapabilityScreen):
         # One turn at a time: turns mutate shared history, so overlapping turns
         # would interleave and corrupt it.
         self._busy = False
+        # The last turn's finish reason was "paused"; Continue resumes it.
+        self._paused = False
 
     def compose_body(self) -> ComposeResult:
         yield Input(placeholder="Your message…", id="message")
+        yield PromptOptionsPanel(turn=True, builtin_tools=True)
         with Horizontal(classes="actions"):
             yield Button("Send turn", variant="primary", id="send")
             yield Button("Async turn", id="async")
             yield Button("Fail-fast turn", id="failfast")
+            yield Button("Continue", id="continue")
         with Horizontal(classes="actions"):
             yield Button("Tool-use demo", id="tool")
             yield Button("Failover demo", id="failover")
@@ -158,17 +166,22 @@ class ConversationScreen(CapabilityScreen):
             )
         return None
 
-    def _render_transcript(self, turn=None, note: str = "", route: str = "") -> str:
+    def _render_transcript(self, turn, note: str = "") -> str:
         lines = []
         for role, text in self._transcript:
             label = "You" if role == "you" else "Assistant"
             lines.append(f"[b]{label}:[/b] {escape(text)}")
-        body = "\n\n".join(lines) if lines else "[dim]No messages yet.[/dim]"
-        if turn is not None:
-            body += f"\n\n[dim]finish={escape(_finish(turn.finish_reason))} · tokens {_usage(turn)}[/dim]"
+        body = "\n\n".join(lines)
+        body += f"\n\n[dim]finish {escape(_finish(turn.finish_reason))}"
         if note:
-            body += f"\n[dim]{escape(note)}[/dim]"
-        return body + route
+            body += f" · {escape(note)}"
+        body += f"[/dim]\n{results.summary(turn)}"
+        if self._paused:
+            body += (
+                "\n\n[yellow]The provider paused a long built-in tool run. Press "
+                "Continue to resume it.[/yellow]"
+            )
+        return body
 
     def _render_tool_steps(self, steps: list) -> str:
         blocks = ["[b]Tool-use loop[/b] — send_conversation with a lookup_ticket tool:\n"]
@@ -210,21 +223,39 @@ class ConversationScreen(CapabilityScreen):
     def _on_failfast(self) -> None:
         self._start_turn(use_async=False, fail_fast=True)
 
-    def _start_turn(self, *, use_async: bool, fail_fast: bool = False) -> None:
+    @on(Button.Pressed, "#continue")
+    def _on_continue(self) -> None:
+        if not self._paused:
+            self.set_result(
+                "result", "[yellow]Nothing to continue: the last turn was not paused.[/yellow]"
+            )
+            return
+        self._start_turn(use_async=False, resume=True)
+
+    def _start_turn(
+        self, *, use_async: bool, fail_fast: bool = False, resume: bool = False
+    ) -> None:
         message = self.query_one("#message", Input).value
-        if self.require_text(message, "a message") is None:
+        if not resume and self.require_text(message, "a message") is None:
+            return
+        try:
+            options = self.query_one(PromptOptionsPanel).options()
+        except ValueError as error:
+            self.set_result("result", f"[yellow]{escape(str(error))}[/yellow]")
             return
         if not self._can_start():
             return
         self._busy = True
         self.set_result("result", "[dim]Sending turn…[/dim]")
         self.run_worker(
-            self._turn_worker(message, use_async, fail_fast),
+            self._turn_worker(message, options, use_async, fail_fast, resume),
             exclusive=False,
             exit_on_error=False,
         )
 
-    async def _turn_worker(self, message: str, use_async: bool, fail_fast: bool = False) -> None:
+    async def _turn_worker(
+        self, message: str, options: PromptOptions, use_async: bool, fail_fast: bool, resume: bool
+    ) -> None:
         import asyncio
 
         from ai_api_unified import RETRY_POLICY_NONE, AIFactory
@@ -236,51 +267,41 @@ class ConversationScreen(CapabilityScreen):
             if gate:
                 self.set_result("result", f"[yellow]{gate}[/yellow]")
                 return
-            # A fail-fast turn adds a per-call deadline and the reserved
-            # retry_policy escape-hatch key, so this one call gets a single
-            # attempt while the app-wide COMPLETIONS_RETRY_POLICY is untouched.
-            extra: dict = {}
+            kwargs = {"max_response_tokens": MAX_RESPONSE_TOKENS, **options.turn_kwargs()}
+            note = ""
             if fail_fast:
-                extra = {
-                    "request_timeout_seconds": FAIL_FAST_TIMEOUT_SECONDS,
-                    "provider_options": {client.PROVIDER_OPTION_RETRY_POLICY: RETRY_POLICY_NONE},
+                # A per-call deadline and the reserved retry_policy option give
+                # this call a single attempt; COMPLETIONS_RETRY_POLICY is untouched.
+                kwargs["request_timeout_seconds"] = FAIL_FAST_TIMEOUT_SECONDS
+                kwargs["provider_options"] = {
+                    **kwargs.get("provider_options", {}),
+                    client.PROVIDER_OPTION_RETRY_POLICY: RETRY_POLICY_NONE,
                 }
-            # Work on a copy so the shared history is committed only on success —
-            # a failed turn leaves no orphan user message to wedge later turns.
-            messages = [*self._messages, {"role": "user", "content": message}]
+                note = f"one attempt, {FAIL_FAST_TIMEOUT_SECONDS:g}s timeout"
+            elif use_async:
+                note = "awaited via asend_conversation"
+            elif resume:
+                note = "resumed with no new message"
+            system_prompt = options.system_prompt or SYSTEM_PROMPT
+            # Work on a copy, so a failed turn leaves the history as it was.
+            messages = list(self._messages)
+            if not resume:
+                messages.append(options.user_message(message))
             if use_async:
-                # await yields the event loop during network I/O, so the UI stays live.
-                turn = await client.asend_conversation(
-                    SYSTEM_PROMPT, messages, max_response_tokens=1024, **extra
-                )
+                turn = await client.asend_conversation(system_prompt, messages, **kwargs)
             else:
-                # to_thread keeps the blocking call off the event loop.
                 turn = await asyncio.to_thread(
-                    partial(
-                        client.send_conversation,
-                        SYSTEM_PROMPT,
-                        messages,
-                        max_response_tokens=1024,
-                        **extra,
-                    )
+                    partial(client.send_conversation, system_prompt, messages, **kwargs)
                 )
             client.extend_messages_with_turn(messages, turn)
             self._messages = messages
-            self._transcript.append(("you", message))
+            if not resume:
+                images = f" (+{len(options.images)} image)" if options.images else ""
+                self._transcript.append(("you", message + images))
+                self.query_one("#message", Input).value = ""
             self._transcript.append(("assistant", turn.text or ""))
-            self.query_one("#message", Input).value = ""
-            note = ""
-            if use_async:
-                note = "(ran on the event loop via asend_conversation)"
-            elif fail_fast:
-                note = (
-                    f"(single attempt: provider_options retry_policy={RETRY_POLICY_NONE!r}, "
-                    f"request_timeout_seconds={FAIL_FAST_TIMEOUT_SECONDS})"
-                )
-            self.set_result(
-                "result",
-                self._render_transcript(turn, note=note, route=fallback.route_note(client)),
-            )
+            self._paused = _finish(turn.finish_reason) == "paused"
+            self.set_result("result", self._render_transcript(turn, note=note))
         except Exception as error:  # noqa: BLE001 - the error boundary for the turn
             self.report_error(error, action="The conversation turn")
         finally:
@@ -435,5 +456,6 @@ class ConversationScreen(CapabilityScreen):
     def _on_reset(self) -> None:
         self._messages = []
         self._transcript = []
+        self._paused = False
         self.query_one("#message", Input).value = ""
         self.set_result("result", "[dim]Conversation cleared.[/dim]")

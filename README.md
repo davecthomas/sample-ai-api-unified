@@ -10,7 +10,9 @@ OpenAI, Anthropic Claude, Google Gemini, and AWS Bedrock for LLM completions,
 multi-turn conversations with tool calling, structured output, classification
 with probabilities, automatic model fallback, embeddings, image generation,
 video generation, text-to-speech, and live spoken conversations with Amazon
-Nova Sonic or OpenAI Realtime. It targets ai-api-unified 4.14, and can also send its completions
+Nova Sonic or OpenAI Realtime. Prompts and conversations can turn on the
+provider's built-in tools, such as web search. It targets ai-api-unified 4.15,
+and can also send its completions
 through the
 [ai-api-unified-http](https://github.com/davecthomas/ai-api-unified-http)
 gateway (1.45) instead of calling providers directly.
@@ -40,8 +42,8 @@ expanding it scrolls it into view.
 
 | Capability | Library surface |
 | --- | --- |
-| Completions | `send_prompt_with_result` and `asend_prompt_with_result` (the reply plus the engine, model, tokens, cost, cache hit, thinking, guardrail flags and fallback that served it), `send_prompt_streaming`, `count_tokens` (Claude and Bedrock). Per-call options: system prompt, `max_response_tokens`, `request_timeout_seconds`, thinking level, prompt-cache hint, response-cache mode, a model pin, and attached images. `submit_batch`/`get_batch`/`get_batch_results` (Claude Message Batches), pricing and lifecycle via `capabilities.pricing` and `compute_completion_cost` |
-| Conversation | Multi-turn `send_conversation` → `AITurnResult` (text, `finish_reason`, `usage`); a caller-owned tool-use loop with `AITool` + `extend_messages_with_turn` + `build_tool_result_message` (gated on `supports_tool_use`); an async turn via `asend_conversation` on the event loop (gated on `supports_async`); a fail-fast turn with `request_timeout_seconds` + `provider_options` carrying the reserved `retry_policy` override |
+| Completions | `send_prompt_with_result` and `asend_prompt_with_result` (the reply plus the engine, model, tokens, cost, cache hit, thinking, guardrail flags and fallback that served it), `send_prompt_streaming`, `count_tokens` (Claude and Bedrock). Per-call options: system prompt, `max_response_tokens`, `request_timeout_seconds`, thinking level, prompt-cache hint, response-cache mode, a model pin, attached images, and built-in tools (`other_params.builtin_tools`), with their use counts, fee, and sources under the answer. `submit_batch`/`get_batch`/`get_batch_results` (Claude Message Batches), pricing and lifecycle via `capabilities.pricing` and `compute_completion_cost` |
+| Conversation | Multi-turn `send_conversation` → `AITurnResult` (text, `finish_reason`, `usage`, cost, built-in tool uses and sources), with the same options panel plus temperature, no fallback, and `builtin_tools=`; Continue resumes a turn that finished `paused`; a caller-owned tool-use loop with `AITool` + `extend_messages_with_turn` + `build_tool_result_message` (gated on `supports_tool_use`); an async turn via `asend_conversation` on the event loop (gated on `supports_async`); a fail-fast turn with `request_timeout_seconds` + `provider_options` carrying the reserved `retry_policy` override |
 | Structured responses | An editable prompt and JSON schema, with Person, Sentiment, Contact card and Invoice lines templates. `send_structured_output` and `asend_structured_output` with `response_schema` return `AIStructuredOutputResult` (parsed `data`, `finish_reason`, usage, cost, and the model that answered). Options: system prompt, max tokens, timeout, temperature, thinking, prompt and response cache, model pin, no fallback, and images as `media_part`s. `StructuredOutputValidationError` shows the raw answer. `strict_schema_prompt` runs on the same schema, and its 2,048-token floor raises `StructuredResponseTokenLimitError` |
 | Classification | `AIFactory.get_ai_classifier_client()`; `classify_choice`, `classify_predicate`, and `classify_score` → `AIClassificationResult` (`choice`, `probability`, `score`, `probabilities`, `confidence`, `usage`, `latency_ms`); the engine's `capabilities` (question kinds, `pricing`); pictures described first through `send_conversation` with `media_part`, since no classifier reads images |
 | Embeddings | `generate_embeddings`, batches, cosine similarity, multimodal embeddings (`gemini-embedding-2`), capabilities descriptor |

@@ -105,7 +105,7 @@ async def test_send_turn_appends_transcript_and_usage(offline_env, install_clien
         out = _rendered(screen)
         assert "You:" in out and "What is a Merkle tree?" in out
         assert "Assistant:" in out and "hashes pairs up to one root" in out
-        assert "finish=complete" in out and "10 in / 5 out" in out
+        assert "finish complete" in out and "10 in / 5 out" in out
         assert client.sent[0]["system"].startswith("You are a concise")
 
 
@@ -201,7 +201,7 @@ async def test_async_turn_runs_on_event_loop(offline_env, install_client):
         await pilot.app.workers.wait_for_complete()
         await pilot.pause()
         out = _rendered(screen)
-        assert "async reply here" in out and "event loop" in out
+        assert "async reply here" in out and "asend_conversation" in out
 
 
 async def test_async_gated_when_unsupported(offline_env, install_client):
@@ -233,7 +233,7 @@ async def test_fail_fast_turn_sends_per_call_timeout_and_retry_override(
         assert kwargs["request_timeout_seconds"] == FAIL_FAST_TIMEOUT_SECONDS
         assert kwargs["provider_options"] == {"retry_policy": "none"}
         out = _rendered(screen)
-        assert "quick reply" in out and "single attempt" in out
+        assert "quick reply" in out and "one attempt" in out
 
 
 async def test_capability_error_reads_as_a_capability_note(offline_env, monkeypatch):

@@ -36,7 +36,9 @@ It is a demo and a manual test bed for the library, not a library itself.
   carries (system prompt, max tokens, timeout, thinking, prompt and response
   cache, model pin, images, and for conversation and structured calls
   temperature and no fallback), as `other_params` or as those calls' keyword
-  arguments. `tui/widgets/prompt_options.py` is the panel that collects them
+  arguments. `tui/widgets/prompt_options.py` is the panel that collects them,
+  and `tui/widgets/builtin_tools.py` its built-in tools picker, which builds a
+  client on a worker to read `capabilities.builtin_tools`
 - `src/sample_ai_api_unified/structured_schemas.py` — the Structured screen's
   templates, and `prompt_class`, which builds the `AIStructuredPrompt` class
   `strict_schema_prompt` needs from any JSON schema

@@ -105,7 +105,7 @@ class CompletionsScreen(CapabilityScreen):
 
     def compose_body(self) -> ComposeResult:
         yield Input(placeholder="Type a prompt, or use a sample below…", id="prompt")
-        yield PromptOptionsPanel()
+        yield PromptOptionsPanel(builtin_tools=True)
         with Horizontal(classes="actions"):
             yield Button("Send", variant="primary", id="send")
             yield Button("Stream", id="stream")

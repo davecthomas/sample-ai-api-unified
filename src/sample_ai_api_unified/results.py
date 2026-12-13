@@ -4,6 +4,8 @@
 ``AIStructuredOutputResult`` share: the engine and model that answered, a
 model pin or router tier, tokens, cost, a response-cache hit, how thinking and
 temperature were applied, guardrail flags, and any fallback the call took.
+Prompt and turn results also carry the built-in tools the provider ran, their
+fee, and the sources they read.
 """
 
 from __future__ import annotations
@@ -54,6 +56,31 @@ def _temperature(resolution: Any) -> str:
     return f"temperature {resolution.requested:g} applied as {applied}{reason}"
 
 
+def _builtin_tools(uses: dict[str, int], report: Any) -> str:
+    """How many times each built-in tool ran, and their fee, or ""."""
+    if not uses:
+        return ""
+    text = ", ".join(f"{kind.replace('_', ' ')} ×{count}" for kind, count in uses.items())
+    fees = (
+        [call.builtin_tool_usd for call in report.calls if call.builtin_tool_uses] if report else []
+    )
+    if fees and None in fees:
+        # Amazon Nova publishes no rate for web search.
+        return f"{text}, fee not published"
+    if fees:
+        return f"{text}, fee {_usd(sum(fees))}"
+    return text
+
+
+def _sources(sources: list[Any]) -> str:
+    lines = []
+    for number, source in enumerate(sources, start=1):
+        lines.append(f"  {number}. {source.title or source.url}")
+        if source.title:
+            lines.append(f"     {source.url}")
+    return "Sources:\n" + "\n".join(lines)
+
+
 def _fallback(report: Any) -> str:
     """Which attempts failed before the one that answered, or ""."""
     if report is None:
@@ -86,6 +113,11 @@ def summary(result: Any) -> str:
     for note in (_thinking(result.thinking), _temperature(getattr(result, "temperature", None))):
         if note:
             details.append(note)
+    # Structured results have no built-in tools: structured calls refuse them.
+    uses = getattr(result, "builtin_tool_uses", None) or {}
+    builtin = _builtin_tools(uses, report)
+    if builtin:
+        details.append(builtin)
     if result.guardrail_flags:
         details.append("guardrail flags: " + ", ".join(result.guardrail_flags))
     if report is not None:
@@ -97,4 +129,7 @@ def summary(result: Any) -> str:
     fallback = _fallback(report)
     if fallback:
         text += f"\n[yellow]{escape(fallback)}[/yellow]"
+    sources = getattr(result, "sources", None) or []
+    if sources:
+        text += "\n\n" + escape(_sources(sources))
     return text

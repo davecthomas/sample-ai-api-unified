@@ -8,6 +8,9 @@ different places:
 - ``send_conversation`` and ``send_structured_output`` take keyword arguments
   and a ``provider_options`` dict (``turn_kwargs``), with images as media
   parts in the user message (``user_message``).
+
+Built-in tools (library 4.15) are tools the provider runs, such as web search.
+Both families take them: in ``other_params`` and as ``builtin_tools=``.
 """
 
 from __future__ import annotations
@@ -42,6 +45,23 @@ class PromptOptions:
     #: Conversation and structured calls only: answer from the primary model,
     #: without the fallback chain.
     no_fallback: bool = False
+    #: Built-in tool kinds to offer, such as "web_search", with the limits
+    #: that apply to each of them.
+    builtin_tools: tuple[str, ...] = ()
+    builtin_max_uses: int | None = None
+    allowed_domains: tuple[str, ...] = ()
+    blocked_domains: tuple[str, ...] = ()
+
+    def builtin_tool_entries(self) -> list[dict[str, Any]]:
+        """One entry per built-in tool, in the dict form the library takes."""
+        limits: dict[str, Any] = {}
+        if self.builtin_max_uses is not None:
+            limits["max_uses"] = self.builtin_max_uses
+        if self.allowed_domains:
+            limits["allowed_domains"] = list(self.allowed_domains)
+        if self.blocked_domains:
+            limits["blocked_domains"] = list(self.blocked_domains)
+        return [{"kind": kind, **limits} for kind in self.builtin_tools]
 
     def params(self) -> Any:
         """``AICompletionsPromptParamsBase`` holding the system prompt, thinking
@@ -64,6 +84,8 @@ class PromptOptions:
             fields["prompt_cache"] = AIPromptCacheHint(retention=retention)
         if self.response_cache:
             fields["cache"] = self.response_cache
+        if self.builtin_tools:
+            fields["builtin_tools"] = self.builtin_tool_entries()
         if self.images:
             fields["included_types"] = [SupportedDataType.IMAGE] * len(self.images)
             fields["included_data"] = [path.read_bytes() for path in self.images]
@@ -81,7 +103,8 @@ class PromptOptions:
 
     def turn_kwargs(self) -> dict[str, Any]:
         """Keyword arguments for ``send_conversation`` and
-        ``send_structured_output``, leaving out what is not set."""
+        ``send_structured_output``, leaving out what is not set. Only
+        ``send_conversation`` takes built-in tools."""
         from ai_api_unified import AIPromptCacheHint, AIPromptCacheRetention
 
         provider_options: dict[str, Any] = {}
@@ -98,6 +121,7 @@ class PromptOptions:
             "request_timeout_seconds": self.request_timeout_seconds,
             "temperature": self.temperature,
             "provider_options": provider_options or None,
+            "builtin_tools": self.builtin_tool_entries() or None,
         }
         if self.prompt_cache:
             retention = AIPromptCacheRetention(self.prompt_cache)
@@ -141,6 +165,7 @@ class PromptOptions:
             labels.append(f"temperature {self.temperature:g}")
         if self.no_fallback:
             labels.append("no fallback")
+        labels += [kind.replace("_", " ") for kind in self.builtin_tools]
         return labels
 
     def not_in_params(self, *, max_tokens_taken: bool = False) -> list[str]:
@@ -155,6 +180,39 @@ class PromptOptions:
             "no fallback": self.no_fallback,
         }
         return [name for name, is_set in unused.items() if is_set]
+
+
+def parse_positive(text: str, what: str, kind: type) -> int | float | None:
+    """A number above 0 typed into a field, or None for an empty field."""
+    text = text.strip()
+    if not text:
+        return None
+    try:
+        value = kind(text)
+    except ValueError:
+        raise ValueError(f"{what} must be a number.") from None
+    if value <= 0:
+        raise ValueError(f"{what} must be more than 0.")
+    return value
+
+
+def parse_temperature(text: str) -> float | None:
+    text = text.strip()
+    if not text:
+        return None
+    try:
+        value = float(text)
+    except ValueError:
+        raise ValueError("Temperature must be a number.") from None
+    if not 0 <= value <= 2:
+        raise ValueError("Temperature must be from 0 to 2.")
+    return value
+
+
+def parse_domains(text: str) -> tuple[str, ...]:
+    """Domains typed as a list separated by commas or spaces. The library
+    refuses a scheme or a path, so the user sees its message for those."""
+    return tuple(part for part in text.replace(",", " ").split() if part)
 
 
 def image_mime_type(path: Path) -> str:

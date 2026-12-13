@@ -29,7 +29,7 @@ from textual.widgets import Collapsible, Label, Static
 from textual.worker import WorkerFailed
 
 from ... import call_tags, catalog, errors, readiness, state
-from ..widgets import EngineBar, ObservabilityLog
+from ..widgets import EngineBar, ObservabilityLog, PromptOptionsPanel
 
 #: What a runner does with its result when the caller names no handler.
 ShowResult = Callable[[Any], None]
@@ -125,6 +125,8 @@ class CapabilityScreen(Vertical):
             bar.refresh_line()
 
     def on_engine_bar_changed(self, event: EngineBar.Changed) -> None:
+        for panel in self.query(PromptOptionsPanel):
+            panel.engine_changed()
         self.engine_changed()
 
     def engine_changed(self) -> None:

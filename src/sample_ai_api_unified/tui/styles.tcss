@@ -136,6 +136,28 @@ TextArea.structured-schema {
     margin: 0 2 0 0;
 }
 
+/* The built-in tools picker inside the options panel. */
+.builtin-tools {
+    height: auto;
+}
+
+#builtin-kinds {
+    width: auto;
+    height: auto;
+}
+
+#builtin-kinds > Label {
+    padding: 1 1 0 0;
+}
+
+#builtin-kinds > Switch {
+    margin: 0 2 0 0;
+}
+
+.builtin-tools Input.domains {
+    width: 24;
+}
+
 .actions {
     height: auto;
     padding: 1 0 0 0;
