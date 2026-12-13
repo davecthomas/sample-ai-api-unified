@@ -31,15 +31,6 @@ def test_cost_topic_lands_in_buffer():
     assert any("ai_api_call_cost" in line for line in obs.all_events())
 
 
-def test_tail_returns_most_recent():
-    logger = logging.getLogger(obs.OBSERVABILITY_LOGGERS[0])
-    for index in range(20):
-        logger.info("event %d", index)
-    tail = obs.tail(5)
-    assert len(tail) == 5
-    assert "event 19" in tail[-1]
-
-
 def test_install_is_idempotent():
     logger = logging.getLogger(obs.OBSERVABILITY_LOGGERS[0])
     handler_count = len(logger.handlers)

@@ -61,9 +61,8 @@ def set_model(capability_key: str, model: str) -> None:
     envfile.set_env_values({catalog.CAPABILITIES[capability_key].model_env: model})
 
 
-# Models known to 404 on the path the app actually calls. Library 2.28 retired
-# Imagen 4 and the Gemini image previews in favor of the GA Gemini image models.
-# Google video runs
+# Models known to 404 on the path the app calls. Imagen 4 and the Gemini image
+# previews are retired in favor of the GA Gemini image models. Google video runs
 # through the Developer (api-key) client, whose catalog is the veo-3.1 preview
 # family; these Vertex-only names are not served there. A persisted value here
 # (e.g. written by an older build of this app) is healed to the engine default;

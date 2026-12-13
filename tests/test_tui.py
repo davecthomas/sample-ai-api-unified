@@ -1186,6 +1186,7 @@ async def test_speech_screen_runs_a_conversation(offline_env, monkeypatch):
         supports_turn_detection_sensitivity=True,
         supports_tool_use=True,
         max_session_seconds=480,
+        idle_timeout_seconds=None,
     )
     audio = FakeAudio()
     monkeypatch.setattr(screen_module, "build_client", lambda: client)
@@ -1247,7 +1248,9 @@ async def test_speech_voice_picker_cancel_restores_the_hint(offline_env, monkeyp
     from sample_ai_api_unified.tui.screens import speech_to_speech as screen_module
 
     _speech_env(monkeypatch)
-    voice = SimpleNamespace(voice_id="tiffany", locale="en-US", gender="female", polyglot=True)
+    voice = SimpleNamespace(
+        voice_id="tiffany", locale="en-US", gender="female", polyglot=True, other_locales=[]
+    )
     client = SimpleNamespace(
         model="amazon.nova-2-5-sonic",
         capabilities=SimpleNamespace(default_voice_id="matthew"),
@@ -1277,7 +1280,9 @@ async def test_speech_voice_picker_lists_voices_without_aws_credentials(offline_
 
     _speech_env(monkeypatch, aws_profile="")
     voices = [
-        SimpleNamespace(voice_id="matthew", locale="en-US", gender="masculine", polyglot=True),
+        SimpleNamespace(
+            voice_id="matthew", locale="en-US", gender="masculine", polyglot=True, other_locales=[]
+        ),
         SimpleNamespace(
             voice_id="kiara",
             locale="en-IN",
@@ -1591,15 +1596,6 @@ async def test_classification_screen_describes_pictures_first(offline_env, monke
 # ── caller tags and the Observability screen ─────────────────────────
 
 
-def _tags_supported() -> bool:
-    from sample_ai_api_unified import call_tags
-
-    return call_tags.supported()
-
-
-needs_tags = pytest.mark.skipif(not _tags_supported(), reason="needs ai-api-unified 4.11")
-
-
 def _options(select) -> list:
     return [value for _label, value in select._options]
 
@@ -1628,7 +1624,6 @@ async def test_sidebar_pickers_offer_the_lists_and_save_the_pick(offline_env):
         assert len(pilot.app._notifications) == notices
 
 
-@needs_tags
 async def test_screen_calls_run_with_the_picked_tags(offline_env):
     from ai_api_unified.middleware import get_observability_context
 
@@ -1647,7 +1642,6 @@ async def test_screen_calls_run_with_the_picked_tags(offline_env):
         assert seen == {"customer_id": "cus_globex", "project_name": "doc-search"}
 
 
-@needs_tags
 async def test_middleware_saves_the_caller_tag_lists(offline_env, monkeypatch, tmp_path):
     from textual.widgets import Select
 

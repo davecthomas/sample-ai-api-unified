@@ -16,9 +16,9 @@ from .base import CapabilityScreen
 
 CAPABILITY = "completions"
 
-# Batch completions (library 2.13.0, claude engine). Small demo batch; poll live
-# on a worker thread with a bounded wait — real batches finish server-side, so
-# on timeout the batch id is reported rather than blocking indefinitely.
+# Batch completions (the claude engine). The demo batch is small and polled on
+# a worker thread with a bounded wait. A real batch finishes server-side, so on
+# timeout the app reports the batch id.
 BATCH_TIMEOUT_SECONDS = 300.0
 BATCH_POLL_SECONDS = 15.0
 
@@ -218,7 +218,7 @@ class CompletionsScreen(CapabilityScreen):
 
     @on(Button.Pressed, "#async")
     def _on_async(self) -> None:
-        """The async variant (library 2.14/2.15): asend_prompt awaited on
+        """The async variant: asend_prompt awaited on
         Textual's own event loop, so no worker thread is involved."""
         prompt = self._ready_prompt()
         if prompt is None:
@@ -254,7 +254,7 @@ class CompletionsScreen(CapabilityScreen):
 
     @on(Button.Pressed, "#timeout")
     def _on_timeout(self) -> None:
-        """Per-call request_timeout_seconds (library 2.14): a deadline for this
+        """Per-call request_timeout_seconds: a deadline for this
         one call, independent of the engine-wide retry policy."""
         prompt = self._ready_prompt()
         if prompt is None:
@@ -381,9 +381,9 @@ class CompletionsScreen(CapabilityScreen):
                 f"Model: {client.model_name}",
                 f"Max context tokens: {client.max_context_tokens:,}",
             ]
-            # Structured per-modality pricing + lifecycle (library 2.9.0). The
-            # blended price_per_1k_tokens is deprecated in favor of these split
-            # rates and compute_completion_cost.
+            # Per-modality pricing and the model's lifecycle. The blended
+            # price_per_1k_tokens is deprecated in favor of these split rates
+            # and compute_completion_cost.
             pricing = client.capabilities.pricing
             if pricing is not None and pricing.token_rates is not None:
                 rates = pricing.token_rates
@@ -430,9 +430,9 @@ class CompletionsScreen(CapabilityScreen):
             from ai_api_unified import AIFactory
 
             client = AIFactory.get_ai_completions_client()
-            # Provider-side token counting (library 2.8.0) is capability-gated;
-            # Bedrock implements it via the CountTokens operation. Check the
-            # flag for a clear message instead of the library's exception.
+            # Provider-side token counting is capability-gated: claude, and
+            # Bedrock's non-open-weight models through CountTokens. Checking the
+            # flag gives a clearer message than the library's exception.
             if not client.capabilities.supports_token_counting:
                 # escape(): a custom model name may contain brackets.
                 return (
@@ -466,11 +466,8 @@ class CompletionsScreen(CapabilityScreen):
                 from ai_api_unified import AIFactory
 
                 client = AIFactory.get_ai_completions_client()
-                # Capability-gated (library 2.13.0); only the claude engine
-                # implements batch today. Check before importing the batch types
-                # so an older library shows this message rather than an
-                # ImportError, and getattr covers the flag being absent entirely.
-                if not getattr(client.capabilities, "supports_batch", False):
+                # Only the claude engine implements batch.
+                if not client.capabilities.supports_batch:
                     self.app.call_from_thread(
                         self.set_result,
                         "result",

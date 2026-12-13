@@ -219,9 +219,9 @@ class MiddlewareScreen(CapabilityScreen):
 
         def show(text: str) -> None:
             self.set_result("result", text)
-            # The obs pane is collapsed by default; expand and scroll it into
-            # view so the events the demo just captured are actually visible,
-            # even under tall controls on a short terminal.
+            # The obs pane starts collapsed. Expand it and scroll it into view
+            # so the demo's events show, even under tall controls on a short
+            # terminal.
             self.reveal_obs_panel()
 
         self.run_blocking(

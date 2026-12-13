@@ -31,8 +31,8 @@ class ObservabilityProfile:
     log_level: str = "INFO"
     token_count_mode: str = "provider_or_estimate"
     emit_error_events: bool = True
-    # Financial-ops cost enrichment (library 2.10.0): when on, each call also
-    # emits an ai_api_call_cost event on the cost topic logger.
+    # When on, each call also emits an ai_api_call_cost event on the cost
+    # topic logger.
     emit_cost: bool = False
 
 
