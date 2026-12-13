@@ -10,6 +10,8 @@ from textual.widgets import Button, Input, Label
 
 
 class TextModal(ModalScreen["str | None"]):
+    AUTO_FOCUS = "#text-value"
+
     def __init__(self, title: str, *, message: str = "", value: str = "") -> None:
         super().__init__()
         self._title = title
@@ -25,9 +27,6 @@ class TextModal(ModalScreen["str | None"]):
             with Horizontal(id="dialog-buttons"):
                 yield Button("Cancel", id="cancel")
                 yield Button("OK", variant="primary", id="ok")
-
-    def on_mount(self) -> None:
-        self.query_one("#text-value", Input).focus()
 
     @on(Input.Submitted, "#text-value")
     @on(Button.Pressed, "#ok")

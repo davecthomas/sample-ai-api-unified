@@ -14,6 +14,10 @@ from textual.widgets import Button, Label, ListItem, ListView
 class ChoiceModal(ModalScreen[Any]):
     """Options are (label, value) pairs. Dismisses with the chosen value."""
 
+    # Focus the list once it is mounted. A mount handler that queried for it
+    # failed when the dialog was dismissed before it finished mounting.
+    AUTO_FOCUS = "#choice-list"
+
     def __init__(self, title: str, options: Sequence[tuple[str, Any]]) -> None:
         super().__init__()
         self._title = title
@@ -25,9 +29,6 @@ class ChoiceModal(ModalScreen[Any]):
             items = [ListItem(Label(label)) for label, _ in self._options]
             yield ListView(*items, id="choice-list")
             yield Button("Cancel", variant="default", id="cancel")
-
-    def on_mount(self) -> None:
-        self.query_one("#choice-list", ListView).focus()
 
     @on(ListView.Selected)
     def _selected(self, event: ListView.Selected) -> None:
