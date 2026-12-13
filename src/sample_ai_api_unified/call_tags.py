@@ -84,13 +84,11 @@ def values(spec: TagSpec) -> tuple[str, ...]:
 
 def check_value(spec: TagSpec, value: str) -> str | None:
     """Why the library would refuse ``value`` for this tag, or None."""
-    try:
-        from ai_api_unified.middleware import validate_observability_tags
-    except ImportError:
-        return None
+    from ai_api_unified.middleware import AiObservabilityTagError, validate_observability_tags
+
     try:
         validate_observability_tags({spec.tag: value})
-    except ValueError as error:
+    except AiObservabilityTagError as error:
         return str(error)
     return None
 

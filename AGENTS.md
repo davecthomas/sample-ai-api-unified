@@ -40,6 +40,8 @@ It is a demo and a manual test bed for the library, not a library itself.
   event records, and the `logs/events-<date>.jsonl` file), and the filtering
   and spend totals the Observability screen renders
 - `src/sample_ai_api_unified/web.py` — `make serve`, the TUI in a browser tab
+- `src/sample_ai_api_unified/errors.py` — how a failed call reaches the user
+  and the log (see Errors below)
 - `env_template` — every setting the app reads, with comments
 
 ## How the library is wired
@@ -58,6 +60,19 @@ configured-model check refuses an id missing from the gateway's `/models` list.
 The library is not declared in `pyproject.toml`. `make use-local` installs the
 sibling `../ai_api_unified` checkout in editable mode, and `make use-pypi`
 installs the latest release.
+
+## Errors
+
+Every failure goes through `errors.py`. `errors.describe(exc)` picks a
+headline, severity, and hint from the library's exception type, and
+`errors.report(exc, action=...)` also logs it to the `sample_ai_api_unified`
+logger, which the log file under `./logs` records. A screen calls
+`CapabilityScreen.report_error`. `run_blocking`, `run_awaitable`, and
+`run_streaming` already do, for the call and for rendering its result.
+
+Catch the library's specific exception type where the app has a different
+answer for it, and let everything else reach the runner's error boundary. A
+new library exception type gets a rule in `errors._RULES`.
 
 ## Commands
 

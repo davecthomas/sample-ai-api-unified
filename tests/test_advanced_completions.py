@@ -90,10 +90,7 @@ async def test_structured_output_gated_when_unsupported(offline_env, monkeypatch
 
 
 async def test_provider_request_error_status_code_shown(offline_env, monkeypatch):
-    class _Boom(Exception):
-        status_code = 429
-
-    client = _Client(error=_Boom("rate limited"))
+    client = _Client(error=aiu.AiProviderRequestError("rate limited", status_code=429))
     monkeypatch.setattr(aiu.AIFactory, "get_ai_completions_client", staticmethod(lambda: client))
     async with SampleApp().run_test(size=(120, 44)) as pilot:
         screen = await _structured(pilot)
@@ -101,7 +98,8 @@ async def test_provider_request_error_status_code_shown(offline_env, monkeypatch
         await pilot.app.workers.wait_for_complete()
         await pilot.pause()
         out = _rendered(screen)
-        assert "status_code=429" in out and "rate limited" in out
+        assert "HTTP 429, rate_limited" in out and "rate limited" in out
+        assert "This can pass; try again." in out
 
 
 async def test_structured_output_async_variant(offline_env, monkeypatch):
@@ -143,8 +141,7 @@ async def test_capability_error_renders_as_a_capability_note(offline_env, monkey
         await pilot.app.workers.wait_for_complete()
         await pilot.pause()
         out = _rendered(screen)
-        assert "[yellow]" in out and "[red]" not in out
-        assert "capability gate" in out and "not implemented here" in out
+        assert "This engine does not do that" in out and "Unexpected" not in out
 
 
 class _CompletionsClient:

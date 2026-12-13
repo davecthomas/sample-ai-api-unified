@@ -24,6 +24,8 @@ from typing import Any, Callable, ContextManager, Protocol
 
 from rich.markup import escape
 
+from . import errors
+
 # 32 ms of audio per mic chunk, the pacing Nova Sonic is tuned for.
 CHUNK_SECONDS: float = 0.032
 # How long Stop waits for the session's last events (the final usage report).
@@ -252,7 +254,10 @@ class SoundDeviceAudio:
     ) -> ContextManager[Any]:
         # Imported here: the module needs the PortAudio library, which the
         # rest of the app does not.
-        import sounddevice
+        try:
+            import sounddevice
+        except OSError as error:  # PortAudio is not installed
+            raise errors.AudioDeviceError(str(error)) from error
 
         def mic_callback(indata: Any, frames: int, time_info: Any, status: Any) -> None:
             on_mic(bytes(indata))
@@ -280,6 +285,9 @@ class SoundDeviceAudio:
                     callback=speaker_callback,
                 )
             )
+        except sounddevice.PortAudioError as error:
+            stack.close()
+            raise errors.AudioDeviceError(str(error)) from error
         except BaseException:
             stack.close()
             raise

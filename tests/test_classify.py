@@ -145,7 +145,7 @@ def test_one_failing_item_does_not_stop_the_others(fakes):
     errors = [o for o in run.outcomes if o.error is not None]
     assert [o.item.label for o in errors] == ["anvil"]
     text = plain(classify.render_run(run))
-    assert "QuotaError 429 quota_exhausted: out of credits" in text
+    assert "The provider refused the request (HTTP 429, quota_exhausted): out of credits" in text
     assert f"{len(case.items) - 1}/{len(case.items)} answered" in text
 
 
@@ -221,7 +221,7 @@ def test_compare_shows_an_engine_that_failed_every_item_once(fakes, monkeypatch)
         classify.render_compare(case, classify.compare_case(case, list(case.items), "", ""))
     )
     assert text.count("no credits remaining") == 1
-    assert "openai failed: QuotaError 429 quota_exhausted: no credits remaining" in text
+    assert "openai failed: The provider refused the request (HTTP 429, quota_exhausted)" in text
 
 
 def test_compare_describes_each_picture_once_for_every_engine(fakes, monkeypatch):

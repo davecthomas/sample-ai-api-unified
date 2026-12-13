@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from rich.markup import escape
 from textual import on
 from textual.app import ComposeResult
 from textual.containers import Horizontal
@@ -64,9 +65,14 @@ class VoiceScreen(CapabilityScreen):
             audio_bytes = client.text_to_voice(
                 text_to_convert=text, voice=voice, audio_format=audio_format_for(client)
             )
-            audio.play_audio(audio_bytes)
+            kept = audio.play_audio(audio_bytes)
             name = voice.voice_name if voice else "default"
-            return f"Spoken:\n{text}\n\nPlayed {len(audio_bytes):,} bytes via {engine} ({name})."
+            heard = (
+                f"Played {len(audio_bytes):,} bytes"
+                if kept is None
+                else f"No audio player found; saved {len(audio_bytes):,} bytes to {kept}"
+            )
+            return f"Spoken:\n{escape(text)}\n\n{heard} via {engine} ({name})."
 
         self.run_blocking(
             call,

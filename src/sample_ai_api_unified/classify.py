@@ -19,7 +19,7 @@ from typing import Any, Callable
 
 from rich.markup import escape
 
-from . import call_tags, catalog, state
+from . import call_tags, catalog, errors, state
 from .classification_cases import KIND_LABELS, Case, Item
 
 CAPABILITY = "classification"
@@ -236,7 +236,7 @@ def call_cost(client: Any, result: Any) -> Decimal | None:
         return pricing.compute_token_cost(
             input_tokens=usage.input_tokens or 0, output_tokens=usage.output_tokens or 0
         )
-    except Exception:  # noqa: BLE001 - a price the registry cannot compute is unpriced
+    except ValueError:  # the model is not priced per token
         return None
 
 
@@ -273,7 +273,8 @@ def describe_all(case: Case, items: list[Item]) -> dict[int, Description | BaseE
     def one(index: int) -> None:
         try:
             found[index] = _tagged(case, "describe", lambda: describe(jobs[index], case.describe))()
-        except Exception as error:  # noqa: BLE001 - reported on the item
+        except Exception as error:  # noqa: BLE001 - the error boundary for one picture
+            errors.report(error, action=f"Describing a {case.key} picture")
             found[index] = error
 
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
@@ -304,7 +305,8 @@ def _classify_items(
             text = seen.text
         try:
             outcome.result = _tagged(case, engine, lambda: ask(client, case, text))()
-        except Exception as error:  # noqa: BLE001 - reported on the item
+        except Exception as error:  # noqa: BLE001 - the error boundary for one input
+            errors.report(error, action=f"Classifying a {case.key} input on {engine}")
             outcome.error = error
             return
         outcome.usd = call_cost(client, outcome.result)
@@ -370,7 +372,7 @@ def compare_case(
         try:
             done = run_case(case, items, run.engine, run.model, descriptions=descriptions)
         except Exception as error:  # noqa: BLE001 - one engine failing skips it
-            run.skipped = short_error(error)
+            run.skipped = errors.report(error, action=f"Classifying on {run.engine}").short()
             return
         run.model, run.outcomes, run.skipped, run.seconds = (
             done.model,
@@ -413,17 +415,8 @@ def money(usd: Decimal | None) -> str:
 
 
 def short_error(error: BaseException, length: int = 90) -> str:
-    """The error's type, status code, and the start of its first line."""
-    status = getattr(error, "status_code", None)
-    # The library's classification of the failure, such as quota_exhausted.
-    reason = getattr(getattr(error, "fallback_reason", None), "value", None)
-    first = str(error).strip().splitlines()[0] if str(error).strip() else ""
-    detail = f"{type(error).__name__}" + (f" {status}" if status else "")
-    if reason:
-        detail += f" {reason}"
-    if first:
-        detail += f": {clip(first, length)}"
-    return detail
+    """One line for a table cell: the headline and the start of the message."""
+    return errors.describe(error).short(length)
 
 
 def clip(text: str, length: int = 72) -> str:

@@ -104,8 +104,11 @@ class FakeDescriber:
         return SimpleNamespace(text=self.text, cost=SimpleNamespace(total_usd=Decimal("0.002")))
 
 
-class QuotaError(Exception):
-    """Stands in for AiProviderRequestError on an account out of credits."""
+def QuotaError(message: str) -> Exception:
+    """The library's error for an account out of credits."""
+    from ai_api_unified import AiProviderRequestError
+    from ai_api_unified.ai_provider_exceptions import AiFallbackReason
 
-    status_code = 429
-    fallback_reason = SimpleNamespace(value="quota_exhausted")
+    return AiProviderRequestError(
+        message, status_code=429, fallback_reason=AiFallbackReason.QUOTA_EXHAUSTED
+    )

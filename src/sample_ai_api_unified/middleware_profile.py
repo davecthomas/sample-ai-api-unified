@@ -7,12 +7,15 @@ AI_MIDDLEWARE_CONFIG_PATH at the generated file. Nobody edits YAML by hand.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
 
 from . import envfile, paths
+
+_LOGGER = logging.getLogger(__name__)
 
 DIRECTIONS = ("input_only", "output_only", "input_output")
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
@@ -106,7 +109,8 @@ def read_profile(path: Path | None = None) -> MiddlewareProfile:
         return MiddlewareProfile()
     try:
         data = yaml.safe_load(path.read_text()) or {}
-    except yaml.YAMLError:
+    except yaml.YAMLError as error:
+        _LOGGER.warning("%s is not valid YAML, so the defaults apply: %s", path, error)
         return MiddlewareProfile()
 
     observability = ObservabilityProfile()
