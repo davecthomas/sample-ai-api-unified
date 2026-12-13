@@ -16,6 +16,8 @@ from speech_fakes import event as _event
 from speech_fakes import transcript as _transcript
 from speech_fakes import until as _until
 
+from ai_api_unified.speech_to_speech import AISpeechToSpeechSessionClosedError
+
 from sample_ai_api_unified import speech
 
 # ── playback buffer ──────────────────────────────────────────────────
@@ -286,7 +288,7 @@ class ProviderEndedSession(FakeSession):
         super().__init__(script)
         self.provider_ended = False
         self.provider_end_reason = end_reason
-        (self.closed_error,) = speech.session_closed_error()
+        self.closed_error = AISpeechToSpeechSessionClosedError
 
     async def send_audio(self, pcm: bytes) -> None:
         if self.provider_ended:

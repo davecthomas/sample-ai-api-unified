@@ -210,9 +210,9 @@ def call_cost(client: Any, result: Any) -> Decimal | None:
 
 
 def _tagged(case: Case, engine: str, call: Callable[[], Any]) -> Callable[[], Any]:
-    """``call`` under this screen's observability context, in a copied context,
-    so a worker thread never carries the tags onto another call. The context
-    keeps the customer and project tags already set (``call_tags``)."""
+    """``call`` under the classification observability context, run in a copy
+    of the caller's context so a pool thread keeps the customer and project
+    tags (``call_tags``)."""
 
     def run() -> Any:
         tags = {"screen": "classification", "case": case.key, "engine": engine}

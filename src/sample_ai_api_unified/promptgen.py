@@ -11,7 +11,7 @@ exact same prompt every time. So each meta-prompt is a template with random
 steering ("about {topic}", "in {style} style") drawn fresh on every call. The
 steering dimensions are independent, so the joint space is large enough that
 back-to-back calls land somewhere new even when the model itself is
-deterministic — that is what makes "Generate prompt" actually generate.
+deterministic. That is why each "Generate prompt" press gives a new prompt.
 """
 
 from __future__ import annotations

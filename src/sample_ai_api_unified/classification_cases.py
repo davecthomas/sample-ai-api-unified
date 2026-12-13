@@ -1,7 +1,7 @@
 """Bundled classification cases for the Classification screen.
 
 Each case is one question asked of a small batch of inputs: text, data rows,
-or pictures. A classifier reads text only (no engine in library 4.10 reports
+or pictures. A classifier reads text only (no classifier engine reports
 ``supports_images``), so a picture is first described by the completions
 engine, and the classifier answers from that description. A picture case's
 ``describe`` prompt asks for plain observations and no verdict, so the

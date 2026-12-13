@@ -17,7 +17,7 @@ from .base import CapabilityScreen
 
 CAPABILITY = "completions"
 
-# Per-call deadline for the async structured-output demo (library 2.14). Long
+# Per-call deadline for the async structured-output demo. Long
 # enough for a real extraction, short enough that a wedged call gives up.
 ASYNC_TIMEOUT_SECONDS = 60.0
 
@@ -30,7 +30,7 @@ class StructuredScreen(CapabilityScreen):
     title_text = "Structured responses"
     subtitle_text = (
         "Prompt-engineered strict_schema_prompt, and native send_structured_output "
-        "sync or async (2.15)."
+        "sync or async."
     )
     capability = CAPABILITY
 
@@ -173,7 +173,7 @@ class StructuredScreen(CapabilityScreen):
 
     @on(Button.Pressed, "#structured-async")
     def _on_structured_async(self) -> None:
-        """The async variant (library 2.14/2.15): asend_structured_output
+        """The async variant: asend_structured_output
         awaited on Textual's own event loop, with a per-call timeout."""
         if not self.require_ready():
             return

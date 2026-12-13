@@ -11,7 +11,7 @@ from ... import catalog, envfile, fallback, onboarding, state
 from ..modals import ChoiceModal, OnboardingModal
 from .base import CapabilityScreen
 
-# Completions retry policy (library 2.15): "default" keeps each engine's built-in
+# Completions retry policy: "default" keeps each engine's built-in
 # retries; "none" collapses to a single attempt. Read by the factory via the
 # COMPLETIONS_RETRY_POLICY environment variable.
 RETRY_POLICY_ENV = "COMPLETIONS_RETRY_POLICY"
@@ -136,7 +136,7 @@ class ProvidersScreen(CapabilityScreen):
 
     @on(Button.Pressed, "#fallback")
     def _on_fallback(self) -> None:
-        # Model fallback (library 2.32): COMPLETIONS_FALLBACKS turns every
+        # Model fallback: COMPLETIONS_FALLBACKS turns every
         # factory-built completions client into an AiFallbackCompletions.
         current = fallback.current_chain()
         current_on = fallback.current_fallback_on()

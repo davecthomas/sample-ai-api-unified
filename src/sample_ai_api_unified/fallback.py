@@ -1,4 +1,4 @@
-"""Model fallback chain (library 2.32): settings and route reporting.
+"""Model fallback chain: settings and route reporting.
 
 The factory reads ``COMPLETIONS_FALLBACKS`` (ordered ``engine:model`` pairs) on
 every call. When it is set, ``get_ai_completions_client()`` returns an
@@ -18,7 +18,7 @@ FALLBACKS_ENV = "COMPLETIONS_FALLBACKS"
 FALLBACK_ON_ENV = "COMPLETIONS_FALLBACK_ON"
 
 # The app's fallback is Gemini, on the library's Gemini default completions
-# model (gemini-3.7-flash until library 3.31 deprecated it).
+# model.
 # tests/test_fallback.py keeps this in sync.
 GEMINI_FALLBACK_ENGINE = "google-gemini"
 GEMINI_FALLBACK_MODEL = "gemini-3.8-flash"

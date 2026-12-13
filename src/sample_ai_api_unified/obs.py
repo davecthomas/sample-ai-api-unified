@@ -25,8 +25,8 @@ from typing import Any
 OBSERVABILITY_LOGGERS = (
     "ai_api_unified.middleware.observability",
     "ai_api_unified.middleware.metrics",
-    # Financial-ops cost topic (library 2.10.0): ai_api_call_cost events land
-    # here when the profile's emit_cost is on.
+    # The cost topic: ai_api_call_cost events land here when the profile's
+    # emit_cost is on.
     "ai_api_unified.observability.cost",
 )
 
@@ -224,10 +224,6 @@ def saved_records(days: int | None, log_dir: Path | None = None) -> list[dict[st
 def clear() -> None:
     _BUFFER.clear()
     _RECORDS.clear()
-
-
-def tail(count: int = 12) -> list[str]:
-    return list(_BUFFER)[-count:]
 
 
 def all_events() -> list[str]:

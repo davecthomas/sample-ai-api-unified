@@ -136,8 +136,8 @@ class Engine:
     note: str = ""
 
 
-# OpenAI Realtime models (library 4.7). gpt-realtime-2 and gpt-realtime are
-# deprecated, so the menu leaves them out.
+# OpenAI Realtime models. gpt-realtime-2 and gpt-realtime are deprecated, so
+# the menu leaves them out.
 OPENAI_REALTIME_MODELS: tuple[str, ...] = (
     "gpt-realtime-2.1",
     "gpt-realtime-2.1-mini",
@@ -486,8 +486,8 @@ CAPABILITIES: dict[str, Capability] = {
                 # No default_model: selecting the engine must not overwrite a
                 # user's DEFAULT_GEMINI_TTS_MODEL; the model submenu still
                 # offers these.
-                # Library 4.9: the 3.8 models run on the Gemini API; Google
-                # retires the other three in 2027, so they are listed last.
+                # The 3.8 models run on the Gemini API. Google retires the
+                # other three in 2027, so they are listed last.
                 (
                     "gemini-3.8-flash-tts",
                     "gemini-3.8-flash-lite-tts",
@@ -630,9 +630,6 @@ def google_uses_service_account() -> bool:
     return os.environ.get("GOOGLE_AUTH_METHOD", "api_key").strip().lower() == "service_account"
 
 
-# Backwards-compatible private alias.
-_google_uses_service_account = google_uses_service_account
-
 # With a named AWS profile (an `aws login` or SSO profile, say), boto3 resolves
 # credentials from ~/.aws and the static key variables are not needed. boto3
 # reads static keys before the profile, so they must be unset in that mode.
@@ -651,7 +648,7 @@ def required_env_keys(provider: Provider) -> tuple[EnvKey, ...]:
     """The env keys a provider needs, honoring Google's service-account mode
     (GOOGLE_APPLICATION_CREDENTIALS replaces the API key) and AWS profile mode
     (AWS_PROFILE replaces the static access keys)."""
-    if provider.key == "google" and _google_uses_service_account():
+    if provider.key == "google" and google_uses_service_account():
         return GOOGLE_SERVICE_ACCOUNT_KEYS
     if provider.key == "aws" and aws_uses_profile():
         return AWS_PROFILE_KEYS

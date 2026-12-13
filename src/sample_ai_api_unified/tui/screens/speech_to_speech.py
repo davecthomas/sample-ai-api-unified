@@ -58,8 +58,8 @@ def build_voice_client() -> Any:
 def _voice_label(voice: Any) -> str:
     gender = f" · {voice.gender}" if voice.gender else ""
     polyglot = " · speaks every language" if voice.polyglot else ""
-    # Library 4.5.0: locales a voice speaks besides its own.
-    others = getattr(voice, "other_locales", None) or []
+    # Locales the voice speaks besides its own.
+    others = voice.other_locales or []
     also = f" · also {', '.join(others)}" if others else ""
     return f"{voice.voice_id} · {voice.locale}{gender}{polyglot}{also}"
 
@@ -232,8 +232,8 @@ class SpeechToSpeechScreen(CapabilityScreen):
                 live.echo_guard = self.query_one("#echo-guard", Switch).value
                 self._live = live
                 self._limit_seconds = capabilities.max_session_seconds
-                # Library 4.6: Nova Sonic ends a silent session at 295 s.
-                self._idle_seconds = getattr(capabilities, "idle_timeout_seconds", None)
+                # Nova Sonic ends a session after 295 s without user speech.
+                self._idle_seconds = capabilities.idle_timeout_seconds
                 self._timer = self.set_interval(0.5, self._redraw_status)
                 if use_tool and not capabilities.supports_tool_use:
                     live.transcript.note(f"[{client.model} takes no tools; the time tool is off]")

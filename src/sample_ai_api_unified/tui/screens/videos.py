@@ -37,9 +37,8 @@ class VideosScreen(CapabilityScreen):
 
     def _needs_temp_api_key(self, engine: str) -> bool:
         # Google video downloads its result through the google-genai Files API,
-        # which is only available in the Developer (api-key) client — not the
-        # Vertex (service-account) client. So a service-account user needs a
-        # temporary api-key override for the call to complete.
+        # which only the Developer (API-key) client offers. A service-account
+        # user's client is built with API-key auth for this call.
         provider = catalog.provider_for_engine(CAPABILITY, engine)
         return (
             provider is not None

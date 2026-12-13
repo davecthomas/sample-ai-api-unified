@@ -10,8 +10,6 @@ from sample_ai_api_unified import call_tags, paths
 from sample_ai_api_unified.call_tags import CUSTOMER, PROJECT
 
 pytest.importorskip("ai_api_unified.middleware")
-if not call_tags.supported():
-    pytest.skip("needs ai-api-unified 4.11 caller tags", allow_module_level=True)
 
 from ai_api_unified.middleware import get_observability_context  # noqa: E402
 

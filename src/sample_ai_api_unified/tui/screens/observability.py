@@ -109,11 +109,6 @@ class ObservabilityScreen(CapabilityScreen):
             self._updating = False
 
     def _warnings(self) -> list[str]:
-        if not call_tags.supported():
-            return [
-                "This library has no caller tags; they need ai-api-unified 4.11 or later "
-                "(make use-pypi)."
-            ]
         profile = mp.read_profile()
         warnings = []
         if not profile.observability.enabled:

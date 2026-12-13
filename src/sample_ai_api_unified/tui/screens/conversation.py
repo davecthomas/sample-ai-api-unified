@@ -1,6 +1,6 @@
 """Conversation capability screen: multi-turn chat, a tool-use loop, and async.
 
-Exercises the engine-agnostic conversation API added in ai-api-unified 2.14/2.15.
+Exercises the library's engine-agnostic conversation API.
 ``send_conversation`` sends one turn and returns an ``AITurnResult`` (text,
 tool_calls, normalized finish_reason, token usage); the caller owns the tool
 loop via ``extend_messages_with_turn`` and ``build_tool_result_message``.
@@ -8,7 +8,7 @@ loop via ``extend_messages_with_turn`` and ``build_tool_result_message``.
 loop. A "fail-fast" turn adds the per-call knobs — ``request_timeout_seconds``
 and ``provider_options`` carrying the reserved ``retry_policy`` override — so
 one call gets a single attempt without changing the app-wide policy. A
-"failover" turn (library 2.32) sends to a primary with a model id that does not
+"failover" turn sends to a primary with a model id that does not
 exist and a Gemini fallback, so a real 404 shows the chain moving the request.
 Tool use and async are capability-gated (``supports_tool_use`` / ``supports_async``) and
 report clearly when the active engine lacks them.
@@ -40,19 +40,19 @@ TOOL_DEMO_MESSAGE = "Summarize the status of ticket VL-123 in one sentence."
 MAX_TOOL_ITERATIONS = 4
 
 # "Fail fast" turn: a per-call deadline plus the per-call retry override
-# (library 2.14/2.15). provider_options is the engine-specific escape hatch and
+# provider_options is the engine-specific escape hatch and
 # reserves "retry_policy", so one call can opt out of the engine's built-in
 # backoff without changing COMPLETIONS_RETRY_POLICY for the whole app.
 FAIL_FAST_TIMEOUT_SECONDS = 10.0
 
-# Failover demo (library 2.32): a primary model id no provider serves, so the
+# Failover demo: a primary model id no provider serves, so the
 # request fails with a real 404 (fallback_reason MODEL_UNAVAILABLE). That reason
 # is off by default, so the demo turns it on for this one client.
 FAILOVER_DEMO_MODEL = "no-such-model-failover-demo"
-# Since library 3.1 the factory checks every configured model when it builds a
-# client and refuses a primary the provider reports missing, so the demo's
-# client would never be built. This per-call models document (library 3.32)
-# turns the check off for the demo's client only.
+# The factory checks every configured model when it builds a client and
+# refuses a primary the provider reports missing, so the demo's client would
+# never be built. This per-call models document turns the check off for the
+# demo's client only.
 FAILOVER_DEMO_CONFIG = {"model_check": {"mode": "off"}}
 
 # A tiny, safe, deterministic "backend" for the tool-use demo. The model decides

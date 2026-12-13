@@ -187,7 +187,8 @@ class SampleApp(App):
         content = self.query_one("#content", Container)
         content.remove_children()
         content.mount(self._build_screen(key))
-        # Keep the sidebar highlight in sync however navigation was triggered.
+        # Keep the sidebar's selected row in step with the screen shown,
+        # however the user got there.
         index = next((i for i, (_, nav_key) in enumerate(NAV) if nav_key == key), None)
         if index is not None:
             nav = self.query_one("#nav", ListView)

@@ -2,9 +2,9 @@
 
 Each tag has a list of values set on the Middleware screen and a current
 value picked in the sidebar. While a value is picked, every library call the
-app makes runs inside the library's ``observability_tags`` block (library
-4.11), so each event the call logs, cost events included, carries
-``tag_customer_id`` and ``tag_project_name``. The Observability screen filters the
+app makes runs inside the library's ``observability_tags`` block, so each
+event the call logs, cost events included, has ``tag_customer_id`` and
+``tag_project_name``. The Observability screen filters the
 log and totals the spend by either tag, or both.
 
 The values live in ``.env``: ``SAMPLE_CUSTOMER_IDS`` and ``SAMPLE_PROJECTS``
@@ -50,15 +50,6 @@ PROJECT = TagSpec(
     defaults=("support-bot", "doc-search"),
 )
 SPECS: tuple[TagSpec, ...] = (CUSTOMER, PROJECT)
-
-
-def supported() -> bool:
-    """True when the installed library has ``observability_tags`` (4.11)."""
-    try:
-        from ai_api_unified.middleware import observability_tags  # noqa: F401
-    except ImportError:
-        return False
-    return True
 
 
 # ── configured values ────────────────────────────────────────────────
@@ -123,7 +114,7 @@ def current_tags() -> dict[str, str]:
 @contextmanager
 def tagged(tags: Mapping[str, str]) -> Iterator[None]:
     """Run the block inside ``observability_tags(tags)``; a no-op without tags."""
-    if not tags or not supported():
+    if not tags:
         yield
         return
     from ai_api_unified.middleware import observability_tags
