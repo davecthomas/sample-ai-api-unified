@@ -244,6 +244,7 @@ def test_an_entry_the_library_refuses_reads_as_its_own_words():
         ("object", '{"type": "auto"}', {"type": "auto"}),
         ("string", " docs ", "docs"),
         ("string_list", "  ", None),
+        ("string_list", ", ,", None),
     ],
 )
 def test_each_option_type_parses(type_, text, value):

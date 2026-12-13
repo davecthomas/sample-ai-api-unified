@@ -53,7 +53,8 @@ class ProvidersScreen(CapabilityScreen):
             yield Button("Fallback chain…", id="fallback")
         yield Static(
             "Built-in tool lists (completions.builtin_tools in models.json): patterns such "
-            "as web_search, claude:code_*, or bedrock. Deny wins; no lists allow every tool.",
+            "as web_search, claude:code_*, bedrock, or a provider's own tool name such as "
+            "claude:web_search_20250305. Deny wins; no lists allow every tool.",
             classes="field-label",
         )
         with Horizontal(classes="form-row"):

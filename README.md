@@ -304,7 +304,10 @@ leaves them out. When an MCP server's settings require approval, the
 Conversation screen shows the request with Approve and Deny buttons.
 
 `completions.builtin_tools` in `models.json` decides which tools calls may
-offer. Set its allow and deny lists on the Providers screen. After a save,
+offer. A pattern names a kind (`web_search`), an engine and kind
+(`claude:code_*`), or the provider's own name for the version a call sends
+(`claude:web_search_20250305`). Set the allow and deny lists on the Providers
+screen. After a save,
 the screen shows the tools the model offers now. If the library refuses the
 lists, the file goes back as it was. `models_example.json` has an example:
 Claude keeps every tool, the other engines get a shorter list, and no engine

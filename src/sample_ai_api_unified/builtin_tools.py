@@ -105,7 +105,8 @@ def parse(option: Any, text: str) -> Any:
         except ValueError:
             raise ValueError(f"{what} must be a number.") from None
     if kind == "string_list":
-        return [part for part in text.replace(",", " ").split() if part]
+        # The library refuses an empty list, so a field of only commas is left out.
+        return [part for part in text.replace(",", " ").split() if part] or None
     if kind == "object":
         try:
             value = json.loads(text)
