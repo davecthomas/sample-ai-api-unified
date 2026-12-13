@@ -1,8 +1,15 @@
-"""Completions capability screen: prompt entry, samples, and model info."""
+"""Completions screen: one prompt, with per-call options, sent four ways.
+
+Send uses ``send_prompt_with_result``, whose result names the engine and model
+that answered, the tokens, the cost, and any fallback; Async send awaits its
+twin, ``asend_prompt_with_result``. Stream uses ``send_prompt_streaming``.
+Count tokens asks the provider without running the prompt.
+"""
 
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 from rich.markup import escape
 from textual import on
@@ -10,8 +17,10 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.widgets import Button, Input
 
-from ... import catalog, fallback, samples, state
+from ... import catalog, results, samples, state
+from ...prompt_options import PromptOptions
 from ..modals import ChoiceModal
+from ..widgets import PromptOptionsPanel
 from .base import CapabilityScreen
 
 CAPABILITY = "completions"
@@ -22,14 +31,9 @@ CAPABILITY = "completions"
 BATCH_TIMEOUT_SECONDS = 300.0
 BATCH_POLL_SECONDS = 15.0
 
-# Per-call request timeouts. The shortest is below a normal round trip, so the
-# timeout error is easy to see. An engine that cannot take one answers with
-# AiProviderCapabilityUnsupportedError.
-TIMEOUT_CHOICES: list[tuple[str, float]] = [
-    ("0.5s — shorter than a normal round trip; expect a timeout", 0.5),
-    ("5s", 5.0),
-    ("30s", 30.0),
-]
+DESCRIBE_PROMPT = "Describe this image in two sentences, mentioning shapes and colors you see."
+#: The Sample prompt menu's entry that attaches a bundled picture.
+DESCRIBE_SAMPLE = "\x00describe"
 
 
 def _batch_status_text(job) -> str:
@@ -83,118 +87,138 @@ def _model_info(model_name: str):
     return get_model_info(key, model_name)
 
 
-DESCRIBE_PROMPT = "Describe this image in two sentences, mentioning shapes and colors you see."
-
-
-def _prompt_params(engine: str, *, system_prompt=None, image=None, mime_type="image/png"):
-    """Provider-specific prompt params for system prompts / image input, or None."""
-    kwargs: dict = {}
-    if system_prompt:
-        kwargs["system_prompt"] = system_prompt
-    if image is not None:
-        from ai_api_unified import SupportedDataType
-
-        kwargs["included_types"] = [SupportedDataType.IMAGE]
-        kwargs["included_data"] = [image]
-        kwargs["included_mime_types"] = [mime_type]
-
-    if engine == "openai":
-        from ai_api_unified.completions.ai_openai_completions import (
-            AICompletionsPromptParamsOpenAI,
-        )
-
-        return AICompletionsPromptParamsOpenAI(**kwargs)
-    if engine == "google-gemini":
-        from ai_api_unified.completions.ai_google_gemini_capabilities import (
-            AICompletionsPromptParamsGoogle,
-        )
-
-        return AICompletionsPromptParamsGoogle(**kwargs)
-    if engine == "claude":
-        # The native Anthropic engine takes the base params directly (it honors
-        # system_prompt and image attachments without a provider subclass).
-        from ai_api_unified.ai_base import AICompletionsPromptParamsBase
-
-        return AICompletionsPromptParamsBase(**kwargs)
-    return None
+def _answer(prompt: str, options: PromptOptions, reply: str) -> str:
+    """The prompt, what was attached, and the reply, as escaped markup."""
+    lines = []
+    if options.system_prompt:
+        lines.append(f"System prompt:\n{escape(options.system_prompt)}\n")
+    if options.images:
+        lines.append("Images: " + escape(", ".join(path.name for path in options.images)) + "\n")
+    lines.append(f"Prompt:\n{escape(prompt)}\n\nResponse:\n{escape(reply)}")
+    return "\n".join(lines)
 
 
 class CompletionsScreen(CapabilityScreen):
     title_text = "Completions"
-    subtitle_text = "Send for a full reply, or Stream to watch the response arrive live."
+    subtitle_text = "Send for a full reply, or Stream to watch it arrive."
     capability = CAPABILITY
 
     def compose_body(self) -> ComposeResult:
         yield Input(placeholder="Type a prompt, or use a sample below…", id="prompt")
+        yield PromptOptionsPanel()
         with Horizontal(classes="actions"):
             yield Button("Send", variant="primary", id="send")
             yield Button("Stream", id="stream")
             yield Button("Async send", id="async")
+            yield Button("Count tokens", id="count")
         with Horizontal(classes="actions"):
             yield Button("Sample prompt", id="sample")
             yield Button("Generate prompt", id="generate")
-        with Horizontal(classes="actions"):
-            yield Button("System prompt", id="system")
-            yield Button("Describe image", id="describe")
             yield Button("Model info", id="info")
-            yield Button("Count tokens", id="count")
-        with Horizontal(classes="actions"):
             yield Button("Batch", id="batch")
-            yield Button("Per-call timeout…", id="timeout")
 
-    def _send(self, prompt: str) -> None:
-        if self.require_text(prompt, "a prompt") is None:
-            return
+    def _request(self) -> tuple[str, PromptOptions] | None:
+        """The prompt and its options, or None after saying what is missing."""
+        prompt = self.require_text(self.query_one("#prompt", Input).value, "a prompt")
+        if prompt is None:
+            return None
+        try:
+            options = self.query_one(PromptOptionsPanel).options()
+        except ValueError as error:
+            self.set_result("result", f"[yellow]{escape(str(error))}[/yellow]")
+            return None
         if not self.require_ready():
-            return
+            return None
+        return prompt, options
 
-        def call() -> str:
-            from ai_api_unified import AIFactory
-
-            client = AIFactory.get_ai_completions_client()
-            reply = client.send_prompt(prompt)
-            # escape() so bracketed prompt/response text renders literally rather
-            # than being parsed as Rich markup.
-            return f"Prompt:\n{escape(prompt)}\n\nResponse:\n{escape(reply)}" + fallback.route_note(
-                client
-            )
-
-        self.run_blocking(
-            call,
-            description=f"Completions via {state.current_engine(CAPABILITY)}",
+    def _show(self, prompt: str, options: PromptOptions, result: Any) -> None:
+        self.set_result(
+            "result", f"{_answer(prompt, options, result.text)}\n\n{results.summary(result)}"
         )
 
     @on(Button.Pressed, "#send")
-    def _on_send(self) -> None:
-        self._send(self.query_one("#prompt", Input).value)
-
     @on(Input.Submitted, "#prompt")
-    def _on_submit(self) -> None:
-        self._send(self.query_one("#prompt", Input).value)
+    def _send(self) -> None:
+        request = self._request()
+        if request is None:
+            return
+        prompt, options = request
 
-    def _stream(self, prompt: str) -> None:
-        if self.require_text(prompt, "a prompt") is None:
+        def call() -> Any:
+            from ai_api_unified import AIFactory
+
+            client = AIFactory.get_ai_completions_client()
+            return client.send_prompt_with_result(prompt, **options.call_kwargs())
+
+        self.run_blocking(
+            call,
+            on_success=lambda result: self._show(prompt, options, result),
+            description=f"Completions via {state.current_engine(CAPABILITY)}",
+        )
+
+    @on(Button.Pressed, "#async")
+    def _send_async(self) -> None:
+        request = self._request()
+        if request is None:
             return
-        if not self.require_ready():
+        prompt, options = request
+
+        async def call() -> Any:
+            from ai_api_unified import AIFactory
+
+            # Building a client can check the model over the network.
+            client = await asyncio.to_thread(AIFactory.get_ai_completions_client)
+            if not client.capabilities.supports_async:
+                return client.model_name
+            return await client.asend_prompt_with_result(prompt, **options.call_kwargs())
+
+        def show(value: Any) -> None:
+            if isinstance(value, str):
+                self.set_result(
+                    "result",
+                    f"[yellow]{escape(value)} has no async client (supports_async is "
+                    "False). Pick another engine.[/yellow]",
+                )
+                return
+            self._show(prompt, options, value)
+
+        self.run_awaitable(
+            call,
+            on_success=show,
+            description=f"asend_prompt_with_result via {state.current_engine(CAPABILITY)}",
+        )
+
+    @on(Button.Pressed, "#stream")
+    def _stream(self) -> None:
+        request = self._request()
+        if request is None:
             return
-        # The library refuses to stream while PII redaction is on (redaction
-        # cannot be guaranteed across chunk boundaries). Check up front for a
-        # clear message instead of a mid-stream error.
+        prompt, options = request
+        # The library refuses to stream while PII redaction is on, since
+        # redaction cannot span chunks. Checking first gives a clearer message.
         from ... import middleware_profile as mp
 
         if mp.read_profile().pii.enabled:
             self.set_result(
                 "result",
-                "[yellow]Streaming is unavailable while PII redaction is enabled "
-                "(redaction can't span stream chunks). Disable it on the "
-                "Middleware screen to stream.[/yellow]",
+                "[yellow]Streaming is unavailable while PII redaction is on. Turn it "
+                "off on the Middleware screen to stream.[/yellow]",
             )
             return
+        ignored = options.ignored_by_streaming()
+        if ignored:
+            self.app.notify(
+                f"Stream ignores {', '.join(ignored)}: send_prompt_streaming has no "
+                "argument for them.",
+                severity="warning",
+            )
+        params = options.params()
 
         def open_stream():
             from ai_api_unified import AIFactory
 
-            return AIFactory.get_ai_completions_client().send_prompt_streaming(prompt)
+            client = AIFactory.get_ai_completions_client()
+            return client.send_prompt_streaming(prompt, other_params=params)
 
         self.run_streaming(
             open_stream,
@@ -202,170 +226,70 @@ class CompletionsScreen(CapabilityScreen):
             description=f"Streaming via {state.current_engine(CAPABILITY)}",
         )
 
-    @on(Button.Pressed, "#stream")
-    def _on_stream(self) -> None:
-        self._stream(self.query_one("#prompt", Input).value)
-
-    def _ready_prompt(self) -> str | None:
-        """The typed prompt once the engine is configured, else None (with the
-        reason already shown in the result pane)."""
-        prompt = self.query_one("#prompt", Input).value
-        if self.require_text(prompt, "a prompt") is None:
-            return None
-        if not self.require_ready():
-            return None
-        return prompt
-
-    @on(Button.Pressed, "#async")
-    def _on_async(self) -> None:
-        """The async variant: asend_prompt awaited on
-        Textual's own event loop, so no worker thread is involved."""
-        prompt = self._ready_prompt()
-        if prompt is None:
+    @on(Button.Pressed, "#count")
+    def _count(self) -> None:
+        request = self._request()
+        if request is None:
             return
+        prompt, options = request
+        params = options.params()
 
-        async def call() -> dict:
-            from ai_api_unified import AIFactory
-
-            client = await asyncio.to_thread(AIFactory.get_ai_completions_client)
-            if not client.capabilities.supports_async:
-                return {"unsupported": client.model_name}
-            return {"reply": await client.asend_prompt(prompt)}
-
-        def show(payload: dict) -> None:
-            if "unsupported" in payload:
-                self.set_result(
-                    "result",
-                    f"[yellow]{escape(payload['unsupported'])} has no async client "
-                    "(supports_async is False). Pick another engine.[/yellow]",
-                )
-                return
-            self.set_result(
-                "result",
-                f"Prompt:\n{escape(prompt)}\n\nResponse:\n{escape(payload['reply'])}\n\n"
-                "[dim]— awaited on the event loop via asend_prompt[/dim]",
-            )
-
-        self.run_awaitable(
-            call,
-            on_success=show,
-            description=f"Async completion via {state.current_engine(CAPABILITY)}",
-        )
-
-    @on(Button.Pressed, "#timeout")
-    def _on_timeout(self) -> None:
-        """Per-call request_timeout_seconds: a deadline for this
-        one call, independent of the engine-wide retry policy."""
-        prompt = self._ready_prompt()
-        if prompt is None:
-            return
-
-        def chosen(seconds: float | None) -> None:
-            if seconds is None:
-                return
-            self._send_with_timeout(prompt, seconds)
-
-        self.app.push_screen(
-            ChoiceModal("Per-call timeout (request_timeout_seconds)", list(TIMEOUT_CHOICES)),
-            chosen,
-        )
-
-    def _send_with_timeout(self, prompt: str, seconds: float) -> None:
         def call() -> str:
             from ai_api_unified import AIFactory
 
             client = AIFactory.get_ai_completions_client()
-            reply = client.send_prompt(prompt, request_timeout_seconds=seconds)
+            # Provider-side token counting is capability-gated: claude, and
+            # Bedrock's non-open-weight models through CountTokens. Checking the
+            # flag gives a clearer message than the library's exception.
+            if not client.capabilities.supports_token_counting:
+                return (
+                    f"[yellow]{escape(client.model_name)} does not count tokens "
+                    "(supports_token_counting is False). Try claude, or nova on "
+                    "Bedrock.[/yellow]"
+                )
+            count = client.count_tokens(prompt, other_params=params)
             return (
-                f"request_timeout_seconds={seconds}\n\n"
-                f"Prompt:\n{escape(prompt)}\n\nResponse:\n{escape(reply)}"
+                f"Prompt:\n{escape(prompt)}\n\nInput tokens, counted by the provider "
+                f"without running the prompt: {count:,}"
             )
 
         self.run_blocking(
-            call,
-            description=f"Completion with a {seconds}s per-call timeout",
+            call, description=f"Counting tokens via {state.current_engine(CAPABILITY)}"
         )
 
     @on(Button.Pressed, "#generate")
     def _on_generate(self) -> None:
         def fill(text: str) -> None:
             self.query_one("#prompt", Input).value = text
-            self.set_result("result", f"Generated prompt (press Send to run it):\n\n{text}")
+            self.set_result("result", f"Generated prompt (press Send to run it):\n\n{escape(text)}")
 
         self.generate_prompt("completion", fill)
 
-    def _run_with_params(self, user_prompt: str, *, system_prompt=None, image_path=None) -> None:
-        if not self.require_ready():
-            return
-        engine = state.current_engine(CAPABILITY)
-
-        def call() -> str:
-            from ai_api_unified import AIFactory
-
-            image = image_path.read_bytes() if image_path else None
-            params = _prompt_params(engine, system_prompt=system_prompt, image=image)
-            header = ""
-            if system_prompt:
-                header += f"System prompt:\n{escape(system_prompt)}\n\n"
-            if image_path:
-                header += f"Image: {escape(str(image_path))}\n\n"
-            if (system_prompt or image) and params is None:
-                header += (
-                    f"(note: engine {engine!r} has no system-prompt/image support here; "
-                    "sent the plain prompt)\n\n"
-                )
-            header += f"Prompt:\n{escape(user_prompt)}\n\n"
-            client = AIFactory.get_ai_completions_client()
-            reply = (
-                client.send_prompt(user_prompt, other_params=params)
-                if params is not None
-                else client.send_prompt(user_prompt)
-            )
-            return f"{header}Response:\n{escape(reply)}"
-
-        self.run_blocking(
-            call,
-            description=f"Completions via {engine}",
-        )
-
-    @on(Button.Pressed, "#system")
-    def _on_system(self) -> None:
-        options = [
-            (f"{sys_p[:40]}… / {user_p}", (sys_p, user_p))
-            for sys_p, user_p in samples.SYSTEM_PROMPT_DEMOS
-        ]
-
-        def chosen(pair) -> None:
-            if pair:
-                system_prompt, user_prompt = pair
-                self._run_with_params(user_prompt, system_prompt=system_prompt)
-
-        self.app.push_screen(ChoiceModal("Pick a persona demo", options), chosen)
-
-    @on(Button.Pressed, "#describe")
-    def _on_describe(self) -> None:
-        images = samples.sample_image_paths()
-        if not images:
-            self.set_result("result", "[yellow]No bundled images found — run: make assets[/yellow]")
-            return
-        options = [(p.name, p) for p in images]
-
-        def chosen(path) -> None:
-            if path:
-                self._run_with_params(DESCRIBE_PROMPT, image_path=path)
-
-        self.app.push_screen(ChoiceModal("Pick a sample image", options), chosen)
-
     @on(Button.Pressed, "#sample")
     def _on_sample(self) -> None:
-        options = [(text, text) for text in samples.COMPLETION_PROMPTS]
+        options: list[tuple[str, Any]] = [(text, text) for text in samples.COMPLETION_PROMPTS]
+        options += [
+            (f"With a system prompt: {system[:40]}…", (system, user))
+            for system, user in samples.SYSTEM_PROMPT_DEMOS
+        ]
+        if samples.sample_image_paths():
+            options.append(("Describe a bundled picture", DESCRIBE_SAMPLE))
+        self.app.push_screen(ChoiceModal("Pick a sample prompt", options), self._sample_chosen)
 
-        def chosen(prompt: str | None) -> None:
-            if prompt:
-                self.query_one("#prompt", Input).value = prompt
-                self._send(prompt)
-
-        self.app.push_screen(ChoiceModal("Pick a sample prompt", options), chosen)
+    def _sample_chosen(self, choice: Any) -> None:
+        if choice is None:
+            return
+        panel = self.query_one(PromptOptionsPanel)
+        if choice == DESCRIBE_SAMPLE:
+            panel.attach(samples.sample_image_paths()[0])
+            prompt = DESCRIBE_PROMPT
+        elif isinstance(choice, tuple):
+            system, prompt = choice
+            panel.set_system_prompt(system)
+        else:
+            prompt = choice
+        self.query_one("#prompt", Input).value = prompt
+        self._send()
 
     @on(Button.Pressed, "#info")
     def _on_info(self) -> None:
@@ -416,39 +340,6 @@ class CompletionsScreen(CapabilityScreen):
         self.run_blocking(
             call,
             description="Fetching model info",
-        )
-
-    @on(Button.Pressed, "#count")
-    def _on_count(self) -> None:
-        prompt = self.query_one("#prompt", Input).value
-        if self.require_text(prompt, "a prompt to count") is None:
-            return
-        if not self.require_ready():
-            return
-
-        def call() -> str:
-            from ai_api_unified import AIFactory
-
-            client = AIFactory.get_ai_completions_client()
-            # Provider-side token counting is capability-gated: claude, and
-            # Bedrock's non-open-weight models through CountTokens. Checking the
-            # flag gives a clearer message than the library's exception.
-            if not client.capabilities.supports_token_counting:
-                # escape(): a custom model name may contain brackets.
-                return (
-                    f"[yellow]{escape(client.model_name)} does not support provider-side "
-                    "token counting. Switch completions to claude or a Bedrock "
-                    "engine (e.g. nova) to try count_tokens.[/yellow]"
-                )
-            count = client.count_tokens(prompt)
-            return escape(
-                f"Prompt:\n{prompt}\n\nProvider-counted input tokens: {count:,}\n"
-                "(counted without running inference)"
-            )
-
-        self.run_blocking(
-            call,
-            description=f"Counting tokens via {state.current_engine(CAPABILITY)}",
         )
 
     @on(Button.Pressed, "#batch")

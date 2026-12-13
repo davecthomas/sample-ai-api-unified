@@ -32,6 +32,13 @@ It is a demo and a manual test bed for the library, not a library itself.
 - `src/sample_ai_api_unified/speech.py` — the speech-to-speech session loop,
   audio devices, and transcript, kept out of the screen so tests drive them
   with fakes (`tests/speech_fakes.py`)
+- `src/sample_ai_api_unified/prompt_options.py` — the per-call options a prompt
+  carries (system prompt, max tokens, timeout, thinking, prompt and response
+  cache, model pin, images), as `other_params` and `send_prompt_with_result`
+  arguments. `tui/widgets/prompt_options.py` is the panel that collects them
+- `src/sample_ai_api_unified/results.py` — the lines under an answer that say
+  how the library served it, read from an `AIPromptResult`: engine, model,
+  pin, tier, tokens, cost, cache hit, thinking, guardrail flags, and fallback
 - `src/sample_ai_api_unified/classification_cases.py`, `classify.py` — the
   Classification screen's bundled cases, and the runner that classifies them,
   describes their pictures, prices each call, and renders the results; tests
