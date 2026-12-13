@@ -57,6 +57,8 @@ def test_the_default_engine_is_the_first_ready_one_in_the_menu(monkeypatch):
 def test_python_comes_before_credentials(monkeypatch):
     for key in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_PROFILE", "OPENAI_API_KEY"):
         monkeypatch.delenv(key, raising=False)
+    # Nova Sonic needs Python 3.12 and CI also runs 3.11, so pin the answer.
+    monkeypatch.setattr(readiness, "min_python", lambda capability, selector: None)
     assert readiness.engine_unready("speech_to_speech", "nova-sonic") == (
         "no AWS Bedrock credentials"
     )
