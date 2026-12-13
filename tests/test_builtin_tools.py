@@ -34,7 +34,7 @@ ALL_OPTIONS = (
 )
 
 
-def _report(*, fee: Decimal | None = Decimal("0.02"), uses=None) -> AIRequestCostReport:
+def _report(*, fee: Decimal | None = Decimal("0.02"), uses=None, unpriced=0) -> AIRequestCostReport:
     line = AIRequestCostLineItem(
         call_id="c1",
         provider="anthropic",
@@ -54,6 +54,7 @@ def _report(*, fee: Decimal | None = Decimal("0.02"), uses=None) -> AIRequestCos
         started_at_utc=datetime.now(timezone.utc),
         elapsed_ms=5,
         total_usd=Decimal("0.03"),
+        unpriced_calls=unpriced,
         calls=[line],
     )
 
@@ -70,7 +71,7 @@ def _turn(text="It is 4.15.", *, finish="complete", uses=None, fee=Decimal("0.02
         model_name="claude-x",
         builtin_tool_uses=uses if uses is not None else {"web_search": 2},
         sources=list(sources),
-        cost=_report(fee=fee, uses=uses),
+        cost=_report(fee=fee, uses=uses, unpriced=0 if fee is not None else 1),
     )
 
 
@@ -181,7 +182,9 @@ def test_summary_counts_uses_and_names_the_fee_and_sources():
 
 
 def test_summary_says_when_a_fee_is_not_published():
-    assert "web search ×2, fee not published" in results.summary(_turn(fee=None))
+    text = results.summary(_turn(fee=None))
+    assert "web search ×2, fee not published" in text
+    assert "$0.030000 (1 unpriced)" in text
 
 
 def test_summary_of_a_call_without_builtin_tools_has_no_tool_line():

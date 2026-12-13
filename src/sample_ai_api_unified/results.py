@@ -25,6 +25,16 @@ def _usd(amount: Decimal | float | None) -> str:
     return "unpriced" if amount is None else f"${amount:.6f}"
 
 
+def _total(report: Any) -> str:
+    """The request's cost, noting the calls it could not price, so a total
+    that leaves some out does not read as complete."""
+    if report is None:
+        return _usd(None)
+    unpriced = report.unpriced_calls
+    note = f" ({unpriced} unpriced)" if unpriced else ""
+    return _usd(report.total_usd) + note
+
+
 def _tokens(usage: Any) -> str:
     text = f"{usage.input_tokens or 0:,} in / {usage.output_tokens or 0:,} out tokens"
     if usage.cached_input_tokens:
@@ -104,7 +114,7 @@ def summary(result: Any) -> str:
         served.append(f"router tier {result.route_tier} by {result.route_method}")
     report = result.cost
     served.append(_tokens(result.usage))
-    served.append(_usd(report.total_usd if report else None))
+    served.append(_total(report))
     details = []
     if result.cache_hit:
         saved = f", saved {_usd(result.usd_saved)}" if result.usd_saved else ""
