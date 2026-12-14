@@ -25,5 +25,11 @@ image and video generation, voice, speech-to-speech, middleware,
 observability, and providers with model fallback. The README lists the
 library calls each screen makes.
 
+The menus no longer offer the models ai-api-unified 4.16.1 retired: OpenAI's
+`gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-image-1.5`, and `gpt-image-1-mini`,
+and Bedrock's `amazon.nova-premier-v1:0` and Claude 3.5 Haiku. The app
+replaces a saved choice of one of them with the engine's default model and
+says so.
+
 Versions 0.1.0 to 0.18.0 are in the git history. Their commit subjects end
 with the version they released.

@@ -146,7 +146,8 @@ OPENAI_REALTIME_MODELS: tuple[str, ...] = (
 
 # Chat Completions and the Responses API serve the same OpenAI models. The
 # library lists the deprecated ones until their shutdown dates; retired ones
-# (o4-mini, gpt-4.1-nano) are gone and fail fast.
+# (o4-mini, gpt-4.1-nano, and gpt-5 with its mini and nano) are gone and
+# fail fast.
 OPENAI_COMPLETIONS_MODELS: tuple[str, ...] = (
     "gpt-6-astra",
     "gpt-6.1-sol",
@@ -161,9 +162,6 @@ OPENAI_COMPLETIONS_MODELS: tuple[str, ...] = (
     "gpt-5.4-mini",
     "gpt-5.4-nano",
     "gpt-5.2",
-    "gpt-5",
-    "gpt-5-mini",
-    "gpt-5-nano",
     "gpt-4.1",
     "gpt-4.1-mini",
     "gpt-4o",
@@ -291,7 +289,6 @@ CAPABILITIES: dict[str, Capability] = {
                     "amazon.nova-micro-v1:0",
                     "amazon.nova-lite-v1:0",
                     "amazon.nova-pro-v1:0",
-                    "amazon.nova-premier-v1:0",
                     "deepseek.v3.2",
                     "us.deepseek.r1-v1:0",
                     "qwen.qwen3-next-80b-a3b",
@@ -313,7 +310,6 @@ CAPABILITIES: dict[str, Capability] = {
                     "amazon.nova-micro-v1:0",
                     "amazon.nova-lite-v1:0",
                     "amazon.nova-pro-v1:0",
-                    "amazon.nova-premier-v1:0",
                 ),
                 "amazon.nova-lite-v1:0",
                 note="Routed through AWS Bedrock",
@@ -329,7 +325,6 @@ CAPABILITIES: dict[str, Capability] = {
                     "us.anthropic.claude-haiku-5-5",
                     "us.anthropic.claude-opus-5",
                     "us.anthropic.claude-sonnet-5",
-                    "us.anthropic.claude-3-5-haiku-20241022-v1:0",
                 ),
                 "us.anthropic.claude-haiku-5-5",
                 note="Claude routed through AWS Bedrock",
@@ -411,8 +406,6 @@ CAPABILITIES: dict[str, Capability] = {
                     "gpt-image-2.5-sunburst",
                     "gpt-image-2.5-flare",
                     "gpt-image-2",
-                    "gpt-image-1.5",
-                    "gpt-image-1-mini",
                 ),
                 "gpt-image-2.5-sunburst",
             ),
