@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 from rich.markup import escape
@@ -11,7 +10,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.widgets import Button, Input
 
-from ... import catalog, paths, samples, state
+from ... import paths, samples, state
 from ..fileutil import open_file
 from ..modals import ChoiceModal, ConfirmModal
 from .base import CapabilityScreen
@@ -35,30 +34,9 @@ class VideosScreen(CapabilityScreen):
             yield Button("Sample prompt", id="sample")
             yield Button("Generate prompt", id="gen-prompt")
 
-    def _needs_temp_api_key(self, engine: str) -> bool:
-        # Google video downloads its result through the google-genai Files API,
-        # which only the Developer (API-key) client offers. A service-account
-        # user's client is built with API-key auth for this call.
-        provider = catalog.provider_for_engine(CAPABILITY, engine)
-        return (
-            provider is not None
-            and provider.key == "google"
-            and catalog.google_uses_service_account()
-        )
-
     def _generate(self, text: str) -> None:
         prompt = self.require_text(text, "a prompt")
         if prompt is None or not self.require_ready():
-            return
-        engine = state.current_engine(CAPABILITY)
-        if self._needs_temp_api_key(engine) and not os.environ.get("GOOGLE_GEMINI_API_KEY"):
-            self.set_result(
-                "result",
-                "[yellow]Google video downloads the result via the Files API, "
-                "which needs api-key auth (not available under a service account). "
-                "Set GOOGLE_GEMINI_API_KEY (or GOOGLE_AUTH_METHOD=api_key) to run "
-                "it.[/yellow]",
-            )
             return
 
         def confirmed(ok: bool) -> None:
@@ -72,16 +50,11 @@ class VideosScreen(CapabilityScreen):
         # Make sure a valid model is persisted before the factory reads the env,
         # so it does not fall back to the library's default (which may 404).
         state.ensure_supported_model(CAPABILITY)
-        temp_api_key = self._needs_temp_api_key(engine)
 
         def call() -> str:
             from ai_api_unified import AIBaseVideoProperties, AIFactory
 
-            # A service-account user gets a client built with API-key auth, so
-            # the Files API download works. The client keeps its auth after.
-            overrides = {"GOOGLE_AUTH_METHOD": "api_key"} if temp_api_key else {}
-            with state.temp_env(**overrides):
-                client = AIFactory.get_ai_video_client()
+            client = AIFactory.get_ai_video_client()
             properties = AIBaseVideoProperties(
                 output_dir=paths.VIDEOS_OUTPUT_DIR,
                 timeout_seconds=1200,
@@ -98,11 +71,6 @@ class VideosScreen(CapabilityScreen):
                     lines.append(f"Artifact: {escape(str(artifact.file_path))}")
                 elif artifact.remote_uri:
                     lines.append(f"Artifact (remote): {escape(artifact.remote_uri)}")
-            if temp_api_key:
-                lines.append(
-                    "\n(ran under a temporary api_key auth override; "
-                    "your GOOGLE_AUTH_METHOD is unchanged)"
-                )
             return "\n".join(lines)
 
         self.run_blocking(call, description=f"Generating video via {engine} (blocking)")

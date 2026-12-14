@@ -142,3 +142,17 @@ def test_event_line_names_the_model_of_a_request():
     request = EVENTS[3]
     line = obs_view.event_line(request, False, obs_view.column_widths([request]))
     assert "claude-haiku-5-5" in line and "claude:claude" not in line
+
+
+def test_a_stopped_stream_is_marked_estimated():
+    """A stream stopped early has no usage from the provider, so the library
+    prices the tokens it estimates and marks the cost estimated."""
+    call_cost, request_cost = (dict(event) for event in call("cus_acme", "bot", "0.0003")[2:])
+    call_cost["estimated"] = True
+    request_cost["estimated_calls"] = 1
+    assert obs_view.detail(call_cost) == "$0.000300 (estimated: the stream stopped early)"
+    assert obs_view.detail(request_cost) == "total $0.000300 (1 estimated)"
+    total = obs_view.overall(EVENTS + [call_cost])
+    assert total.estimated == 1
+    text = obs_view.render(EVENTS + [call_cost], {"customer_id": ANY, "project_name": ANY}, "all")
+    assert "(1 estimated)" in text

@@ -2,7 +2,7 @@
 
 An engine can run when this Python is new enough for its extra and its
 provider's credentials are set. A capability can run when it has an engine
-that can.
+that can, and that engine can serve the selected model with this setup.
 """
 
 from __future__ import annotations
@@ -55,6 +55,29 @@ def engine_unready(capability_key: str, selector: str) -> str:
     return ""
 
 
+def model_unready(capability_key: str, selector: str, model: str) -> str:
+    """Why this setup cannot run ``model``, as a sentence that says what to do,
+    or "" when it can. Google serves Veo on Vertex AI only, from regional
+    endpoints, so a Veo model needs service-account auth and a region other
+    than ``global``."""
+    if not (
+        capability_key == "videos" and selector == "google-gemini" and model.startswith("veo-")
+    ):
+        return ""
+    default = catalog.engine_for(capability_key, selector).default_model
+    if not catalog.google_uses_service_account():
+        return (
+            f"{model} runs on Vertex AI only. Set GOOGLE_AUTH_METHOD=service_account, "
+            f"or pick {default}."
+        )
+    if os.environ.get("GOOGLE_LOCATION", "").strip().lower() == "global":
+        return (
+            f"{model} is not served from the global region. Set GOOGLE_LOCATION to "
+            f"a region that serves Veo, such as us-central1, or pick {default}."
+        )
+    return ""
+
+
 def unready_reason(capability_key: str) -> str:
     """Why the capability cannot run here, as a sentence that says what to do,
     or "" when it can."""
@@ -67,7 +90,8 @@ def unready_reason(capability_key: str) -> str:
         )
     reason = engine_unready(capability_key, selector)
     if not reason:
-        return ""
+        model, _ = state.resolve_model(capability_key)
+        return model_unready(capability_key, selector, model)
     if python_unready(capability_key, selector):
         running = f"{sys.version_info.major}.{sys.version_info.minor}"
         return f"{selector} {reason}; this app runs on {running}. Pick another engine."

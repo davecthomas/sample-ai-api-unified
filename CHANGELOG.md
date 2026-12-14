@@ -16,6 +16,29 @@ release raises one part of the version:
 
 A change to tests or CI alone raises no version.
 
+## [1.1.0] - 2026-12-14
+
+Moves the app to ai-api-unified 4.17.0 or later.
+
+- **Stop** on the Completions and Conversation screens closes a stream at its
+  next piece. The library prices a stopped stream from estimated tokens, and
+  the Observability screen marks those costs estimated. A stopped
+  conversation turn stays out of the history.
+- Google video defaults to `gemini-omni-1.2-flash`, which runs under either
+  Google auth method. The Veo models are now `veo-3.1-generate-001`,
+  `veo-3.1-fast-generate-001`, and `veo-3.1-lite-generate-001`, served on
+  Vertex AI only. The video screen says what to change when the auth method
+  or region cannot serve Veo. It no longer switches a service-account setup
+  to API-key auth for the call.
+- New models: `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.2-sol`,
+  `gemini-4-neon`, `gemini-nano-banana-3` (images), and GLM 5.3 and 5.4 on
+  Bedrock, which AWS offers to eligible accounts only.
+- The menus drop the Veo preview models, which Google shut down on
+  2026-10-22, and `gemini-4-argon`, which Google ends on 2026-12-15. A saved
+  Veo preview model is replaced with the engine default.
+- The line under an answer counts tokens written to the prompt cache, and
+  calls priced from estimated tokens.
+
 ## [1.0.0] - 2026-12-14
 
 The first stable release, on ai-api-unified 4.16.0 or later. It has a screen

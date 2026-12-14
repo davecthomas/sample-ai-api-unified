@@ -11,7 +11,7 @@ import pytest
 
 pytest.importorskip("ai_api_unified")
 
-from textual.widgets import DataTable, Input, Static  # noqa: E402
+from textual.widgets import Button, DataTable, Input, Static  # noqa: E402
 
 from sample_ai_api_unified.tui.app import SCREENS, SampleApp  # noqa: E402
 from sample_ai_api_unified.tui.modals import ChoiceModal, OnboardingModal  # noqa: E402
@@ -81,30 +81,26 @@ def _configured_service_account(monkeypatch, tmp_path):
     monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", str(creds))
 
 
-async def test_video_google_service_account_without_key_warns(offline_env, monkeypatch, tmp_path):
-    # Google video download needs the Files API (api-key auth); on a service
-    # account with no Gemini key there is nothing to switch to, so it warns and
-    # does not reach the cost confirmation.
+async def test_video_veo_on_api_key_auth_says_what_to_change(offline_env, monkeypatch):
+    # Veo runs on Vertex AI only, so api-key auth stops before the cost prompt.
     monkeypatch.setenv("VIDEO_ENGINE", "google-gemini")
-    _configured_service_account(monkeypatch, tmp_path)
-    monkeypatch.delenv("GOOGLE_GEMINI_API_KEY", raising=False)
-    async with SampleApp().run_test() as pilot:
+    monkeypatch.setenv("VIDEO_MODEL_NAME", "veo-3.1-generate-001")
+    async with SampleApp().run_test(size=(120, 44)) as pilot:
         pilot.app.show_screen("videos")
         await pilot.pause()
         screen = pilot.app.query_one("VideosScreen")
         screen.query_one("#prompt", Input).value = "a neon train at dusk"
-        await pilot.click("#generate")
+        screen.query_one("#generate", Button).press()
         await pilot.pause()
         assert not pilot.app.query("ConfirmModal")  # never reaches the cost prompt
-        assert "Files API" in str(screen.query_one("#result", Static).renderable)
+        assert "Vertex AI only" in str(screen.query_one("#result", Static).renderable)
 
 
-async def test_video_google_service_account_with_key_proceeds(offline_env, monkeypatch, tmp_path):
-    # Service account plus a Gemini key: it proceeds to the cost confirmation
-    # (the call will run under a temporary api_key override).
+async def test_video_omni_on_a_service_account_proceeds(offline_env, monkeypatch, tmp_path):
+    # Omni runs under either Google auth method: no API key needed.
     monkeypatch.setenv("VIDEO_ENGINE", "google-gemini")
     _configured_service_account(monkeypatch, tmp_path)
-    monkeypatch.setenv("GOOGLE_GEMINI_API_KEY", "test-key")
+    monkeypatch.delenv("GOOGLE_GEMINI_API_KEY", raising=False)
     async with SampleApp().run_test() as pilot:
         pilot.app.show_screen("videos")
         await pilot.pause()
@@ -416,13 +412,13 @@ def test_temp_env_restores_on_exception(monkeypatch):
 
 
 async def test_videos_display_resolves_stale_model_without_writing(offline_env, monkeypatch):
-    """Mounting the Videos screen shows the model the next call will use (a stale
-    Vertex-only name resolves to the Developer-API default) but must not persist
+    """Mounting the Videos screen shows the model the next call will use (a
+    retired Veo preview resolves to the engine default) but must not persist
     on a mount."""
     from sample_ai_api_unified import state
 
     monkeypatch.setenv("VIDEO_ENGINE", "google-gemini")
-    monkeypatch.setenv("VIDEO_MODEL_NAME", "veo-3.0-fast-generate-001")  # Vertex-only, 404s
+    monkeypatch.setenv("VIDEO_MODEL_NAME", "veo-3.1-fast-generate-preview")  # retired
     writes: list = []
     monkeypatch.setattr(state, "set_model", lambda cap, model: writes.append((cap, model)))
 
@@ -430,7 +426,7 @@ async def test_videos_display_resolves_stale_model_without_writing(offline_env, 
         pilot.app.show_screen("videos")
         await pilot.pause()
         line = str(pilot.app.query_one("VideosScreen").query_one(".engine-line", Static).renderable)
-        assert "veo-3.1-lite-generate-preview" in line  # the resolved Developer-API default
+        assert "gemini-omni-1.2-flash" in line  # the resolved engine default
         assert writes == []  # a mere mount persisted nothing
 
 

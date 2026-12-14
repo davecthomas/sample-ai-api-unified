@@ -2,8 +2,9 @@
 
 Send uses ``send_prompt_with_result``, whose result names the engine and model
 that answered, the tokens, the cost, and any fallback; Async send awaits its
-twin, ``asend_prompt_with_result``. Stream uses ``send_prompt_streaming``.
-Count tokens asks the provider without running the prompt.
+twin, ``asend_prompt_with_result``. Stream uses ``send_prompt_streaming``,
+and Stop closes that stream. Count tokens asks the provider without running
+the prompt.
 """
 
 from __future__ import annotations
@@ -109,6 +110,7 @@ class CompletionsScreen(CapabilityScreen):
         with Horizontal(classes="actions"):
             yield Button("Send", variant="primary", id="send")
             yield Button("Stream", id="stream")
+            yield self.stop_button()
             yield Button("Async send", id="async")
             yield Button("Count tokens", id="count")
         with Horizontal(classes="actions"):
