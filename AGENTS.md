@@ -106,6 +106,17 @@ Catch the library's specific exception type where the app has a different
 answer for it, and let everything else reach the runner's error boundary. A
 new library exception type gets a rule in `errors._RULES`.
 
+## Versioning
+
+The app follows semantic versioning from 1.0.0. `pyproject.toml` holds the
+version, and `__version__` in `src/sample_ai_api_unified/__init__.py` must
+match it. `CHANGELOG.md` says which changes raise the major, minor, or patch
+part. A PR that raises the version changes both files, adds a `CHANGELOG.md`
+entry, and ends its commit subject with the version, as in
+`feat/x: summary (1.1.0)`. `tests/test_version.py` checks that the two
+versions match and that the changelog has the entry. After the PR merges, tag
+the merge commit `v<version>`.
+
 ## Commands
 
 ```bash

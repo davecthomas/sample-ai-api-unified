@@ -11,11 +11,13 @@ multi-turn conversations with tool calling, structured output, classification
 with probabilities, automatic model fallback, embeddings, image generation,
 video generation, text-to-speech, and live spoken conversations with Amazon
 Nova Sonic or OpenAI Realtime. Prompts and conversations can turn on the
-provider's built-in tools, such as web search. It targets ai-api-unified 4.15,
-and can also send its completions
-through the
+provider's built-in tools, such as web search. It targets ai-api-unified 4.16,
+and can also send its completions through the
 [ai-api-unified-http](https://github.com/davecthomas/ai-api-unified-http)
 gateway (1.45) instead of calling providers directly.
+
+The app follows semantic versioning. [CHANGELOG.md](CHANGELOG.md) lists each
+release and what raises each part of the version.
 
 Out of the box, completions run on Anthropic Claude (`claude-opus-5`) with
 Google Gemini (`gemini-3.8-flash`) as the fallback. Embeddings, images, video,
