@@ -149,6 +149,9 @@ OPENAI_REALTIME_MODELS: tuple[str, ...] = (
 # (o4-mini, gpt-4.1-nano, and gpt-5 with its mini and nano) are gone and
 # fail fast.
 OPENAI_COMPLETIONS_MODELS: tuple[str, ...] = (
+    "gpt-6.3-astra",
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
     "gpt-6-astra",
     "gpt-6.1-sol",
     "gpt-6.1-terra",
@@ -253,8 +256,8 @@ CAPABILITIES: dict[str, Capability] = {
                 "google-gemini",
                 "google",
                 (
+                    "gemini-4-neon",
                     "gemini-4-carbon",
-                    "gemini-4-argon",
                     "gemini-4-hydrogen",
                     "gemini-3.8-flash",
                     "gemini-3.7-flash",
@@ -295,6 +298,10 @@ CAPABILITIES: dict[str, Capability] = {
                     "qwen.qwen3-235b-a22b-2507-v1:0",
                     "qwen.qwen3-coder-next",
                     "qwen.qwen3-32b-v1:0",
+                    "us.zai.glm-5.4",
+                    "global.zai.glm-5.4",
+                    "us.zai.glm-5.3",
+                    "global.zai.glm-5.3",
                     "zai.glm-5",
                     "zai.glm-4.7",
                     "zai.glm-4.7-flash",
@@ -413,6 +420,7 @@ CAPABILITIES: dict[str, Capability] = {
                 "google-gemini",
                 "google",
                 (
+                    "gemini-nano-banana-3",
                     "gemini-nano-banana-2.1",
                     "gemini-3.1-flash-image",
                     "gemini-3.1-flash-lite-image",
@@ -443,15 +451,13 @@ CAPABILITIES: dict[str, Capability] = {
                 "google-gemini",
                 "google",
                 (
-                    # Video download runs through the google-genai Developer
-                    # (api-key) client, whose model catalog is the veo-3.1
-                    # preview family. The Vertex-only GA names
-                    # (veo-3.0-*/veo-2.0-*) 404 on the Developer API.
-                    "veo-3.1-generate-preview",
-                    "veo-3.1-fast-generate-preview",
-                    "veo-3.1-lite-generate-preview",
+                    "gemini-omni-1.2-flash",
+                    "veo-3.1-generate-001",
+                    "veo-3.1-fast-generate-001",
+                    "veo-3.1-lite-generate-001",
                 ),
-                "veo-3.1-lite-generate-preview",  # the library's own default
+                "gemini-omni-1.2-flash",  # the library's own default
+                note="Veo runs on Vertex AI only: service-account auth",
             ),
             Engine(
                 "nova-reel",

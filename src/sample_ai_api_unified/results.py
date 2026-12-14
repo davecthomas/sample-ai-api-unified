@@ -38,15 +38,37 @@ def _total(report: Any) -> str:
     that leaves some out does not read as complete."""
     if report is None:
         return _usd(None)
-    unpriced = report.unpriced_calls
-    note = f" ({unpriced} unpriced)" if unpriced else ""
-    return _usd(report.total_usd) + note
+    notes = [
+        f"{count} {label}"
+        for count, label in (
+            (report.unpriced_calls, "unpriced"),
+            (report.estimated_calls, "estimated"),
+        )
+        if count
+    ]
+    return _usd(report.total_usd) + (f" ({', '.join(notes)})" if notes else "")
+
+
+#: The cache-write counts on AITokenUsage: Anthropic's 5-minute and 1-hour
+#: writes, and OpenAI's 30-minute and 12-hour ones. Each is part of input.
+CACHE_WRITE_FIELDS = (
+    "cache_write_5m_tokens",
+    "cache_write_1h_tokens",
+    "cache_write_30m_tokens",
+    "cache_write_12h_tokens",
+)
 
 
 def _tokens(usage: Any) -> str:
     text = f"{usage.input_tokens or 0:,} in / {usage.output_tokens or 0:,} out tokens"
+    cache = []
     if usage.cached_input_tokens:
-        text += f" ({usage.cached_input_tokens:,} cached)"
+        cache.append(f"{usage.cached_input_tokens:,} cached")
+    written = sum(getattr(usage, field) or 0 for field in CACHE_WRITE_FIELDS)
+    if written:
+        cache.append(f"{written:,} written to cache")
+    if cache:
+        text += f" ({', '.join(cache)})"
     if usage.reasoning_tokens:
         text += f", {usage.reasoning_tokens:,} reasoning"
     return text

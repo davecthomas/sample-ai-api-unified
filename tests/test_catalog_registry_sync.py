@@ -29,6 +29,18 @@ def test_catalog_covers_all_registry_voice_engines():
 # The model-list sync tests import provider modules that live behind optional
 # extras. CI installs the base library only, so each import skips when the
 # provider SDK is absent; `make setup-local` installs every extra and runs them.
+#
+# A menu offers every active model the library lists. It may drop a deprecated
+# one before its shutdown date, and never offers a retired one.
+
+
+def _status(provider: str, model: str) -> str:
+    """The pricing registry's lifecycle status for a model; "active" for one
+    the registry does not list."""
+    from ai_api_unified.pricing import get_model_info
+
+    info = get_model_info(provider, model)
+    return info.status.value if info is not None else "active"
 
 
 def test_default_models_match_library_defaults():
@@ -63,13 +75,15 @@ def test_claude_completions_models_match_library_specs():
 def test_gemini_completions_models_match_library_specs():
     module = pytest.importorskip("ai_api_unified.completions.ai_google_gemini_completions")
     gemini = catalog.engine_for("completions", "google-gemini")
-    assert set(gemini.models) == set(module.GEMINI_MODEL_SPECS)
+    specs = set(module.GEMINI_MODEL_SPECS)
+    active = {model for model in specs if _status("google", model) == "active"}
+    assert active <= set(gemini.models) <= specs, sorted(active ^ set(gemini.models))
     assert gemini.default_model == module.DEFAULT_COMPLETIONS_MODEL
 
 
 def test_openai_completions_models_match_pricing_registry():
-    """OpenAI has no model list class; the pricing registry's live chat models
-    are the library's enumeration."""
+    """OpenAI has no model list class; the pricing registry's chat models are
+    the library's enumeration."""
     module = pytest.importorskip("ai_api_unified.completions.ai_openai_completions")
     from ai_api_unified.pricing.pricing_registry import DICT_MODEL_INFO
 
@@ -85,14 +99,15 @@ def test_openai_completions_models_match_pricing_registry():
         "gpt-4o-mini-tts",
         "decisions/",
     )
-    live = {
-        model
+    chat = {
+        model: info.status.value
         for (provider, model), info in DICT_MODEL_INFO.items()
-        if provider == "openai"
-        and info.status.value != "retired"
-        and not model.startswith(not_chat)
+        if provider == "openai" and not model.startswith(not_chat)
     }
-    assert set(catalog.OPENAI_COMPLETIONS_MODELS) == live
+    active = {model for model, status in chat.items() if status == "active"}
+    live = {model for model, status in chat.items() if status != "retired"}
+    offered = set(catalog.OPENAI_COMPLETIONS_MODELS)
+    assert active <= offered <= live, sorted((active - offered) | (offered - live))
     for selector in ("openai", "openai-responses"):
         engine = catalog.engine_for("completions", selector)
         assert engine.models == catalog.OPENAI_COMPLETIONS_MODELS
@@ -100,7 +115,7 @@ def test_openai_completions_models_match_pricing_registry():
 
 
 def test_bedrock_catalog_covers_priced_bedrock_models():
-    """Every live Bedrock model the pricing registry knows is in a Bedrock
+    """Every active Bedrock model the pricing registry knows is in a Bedrock
     completions engine's menu, or the speech-to-speech menu for Nova Sonic.
     Titan embeddings are priced there too but are not offered as models."""
     from ai_api_unified.pricing.pricing_registry import DICT_MODEL_INFO
@@ -109,7 +124,7 @@ def test_bedrock_catalog_covers_priced_bedrock_models():
         model
         for (provider, model), info in DICT_MODEL_INFO.items()
         if provider == "bedrock"
-        and info.status.value != "retired"
+        and info.status.value == "active"
         and not model.startswith("amazon.titan-embed")
     }
     offered = {

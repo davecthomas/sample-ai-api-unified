@@ -4,12 +4,15 @@ A fake completions client returns real AITurnResult objects, so the screen's
 rendering and the caller-owned tool loop are exercised without a network call.
 """
 
+import asyncio
+import threading
+
 import pytest
 
 pytest.importorskip("ai_api_unified")
 
 import ai_api_unified as aiu  # noqa: E402
-from textual.widgets import Input, Static  # noqa: E402
+from textual.widgets import Button, Input, Static  # noqa: E402
 
 from sample_ai_api_unified.tui.app import SampleApp  # noqa: E402
 
@@ -235,6 +238,48 @@ async def test_stream_error_after_text_keeps_the_text(offline_env, monkeypatch):
         # The failed turn left the history as it was.
         assert screen._messages == [] and screen._transcript == []
         assert screen._busy is False
+
+
+async def test_stop_ends_a_streamed_turn_and_keeps_the_history(offline_env, monkeypatch):
+    first_piece, resume = threading.Event(), threading.Event()
+
+    class _Slow:
+        capabilities = _FakeCaps(tool=True)
+        model_name = "fake-model"
+        closed = False
+
+        def send_conversation_streaming(self, *a, **k):
+            try:
+                yield aiu.AIConversationStreamEvent(text="Once ")
+                first_piece.set()
+                resume.wait(5)
+                yield aiu.AIConversationStreamEvent(text="upon")
+                yield aiu.AIConversationStreamEvent(turn=_turn(text="Once upon"))
+            except GeneratorExit:
+                _Slow.closed = True
+                raise
+
+    monkeypatch.setattr(aiu.AIFactory, "get_ai_completions_client", staticmethod(lambda: _Slow()))
+    async with SampleApp().run_test(size=(120, 44)) as pilot:
+        screen = await _open(pilot)
+        screen.query_one("#message", Input).value = "tell me a story"
+        await pilot.click("#stream")
+        await asyncio.to_thread(first_piece.wait, 5)
+        await pilot.pause()
+        stop = screen.query_one("#stop", Button)
+        assert not stop.disabled
+        stop.press()
+        await pilot.pause()
+        resume.set()
+        await pilot.app.workers.wait_for_complete()
+        await pilot.pause()
+        out = _rendered(screen)
+        assert _Slow.closed
+        assert "Once" in out and "upon" not in out and "not added to the history" in out
+        # The stopped turn left the history and the message as they were.
+        assert screen._messages == [] and screen._transcript == []
+        assert screen.query_one("#message", Input).value == "tell me a story"
+        assert screen._busy is False and stop.disabled
 
 
 async def test_pii_middleware_blocks_conversation(offline_env, monkeypatch, install_client):

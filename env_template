@@ -21,7 +21,7 @@ CLASSIFIER_ENGINE=google-gemini-decisions
 COMPLETIONS_MODEL_NAME=claude-opus-5
 EMBEDDING_MODEL_NAME=gemini-embedding-001
 IMAGE_MODEL_NAME=gemini-nano-banana-2.1
-VIDEO_MODEL_NAME=veo-3.1-lite-generate-preview
+VIDEO_MODEL_NAME=gemini-omni-1.2-flash
 DEFAULT_GEMINI_TTS_MODEL=gemini-3.8-flash-tts
 # Amazon Nova Sonic, in us-east-1, us-west-2, eu-north-1, or ap-northeast-1
 # (AWS_REGION). Uses the AWS credentials below. For OpenAI Realtime, set

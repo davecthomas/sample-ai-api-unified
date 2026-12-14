@@ -51,32 +51,32 @@ def test_voice_model_hidden_for_non_google_engines(monkeypatch):
     assert state.current_model("voice") == "gemini-2.5-pro-tts"
 
 
-def test_ensure_supported_model_heals_vertex_only_name(captured_env, monkeypatch):
+def test_ensure_supported_model_heals_a_retired_model(captured_env, monkeypatch):
     monkeypatch.setenv("VIDEO_ENGINE", "google-gemini")
-    # A Vertex-only GA name (in UNAVAILABLE_MODELS): the Developer client the
-    # video path uses 404s on it, so it heals to the engine default.
-    monkeypatch.setenv("VIDEO_MODEL_NAME", "veo-3.0-fast-generate-001")
-    assert state.ensure_supported_model("videos") == "veo-3.1-lite-generate-preview"
-    assert captured_env["VIDEO_MODEL_NAME"] == "veo-3.1-lite-generate-preview"
+    # Google shut the Veo previews down on 2026-10-22; the registry lists them
+    # as retired, so a saved one heals to the engine default.
+    monkeypatch.setenv("VIDEO_MODEL_NAME", "veo-3.1-lite-generate-preview")
+    assert state.ensure_supported_model("videos") == "gemini-omni-1.2-flash"
+    assert captured_env["VIDEO_MODEL_NAME"] == "gemini-omni-1.2-flash"
 
 
 def test_ensure_supported_model_sets_default_when_unset(captured_env, monkeypatch):
     monkeypatch.setenv("VIDEO_ENGINE", "google-gemini")
     monkeypatch.delenv("VIDEO_MODEL_NAME", raising=False)
-    assert state.ensure_supported_model("videos") == "veo-3.1-lite-generate-preview"
-    assert captured_env["VIDEO_MODEL_NAME"] == "veo-3.1-lite-generate-preview"
+    assert state.ensure_supported_model("videos") == "gemini-omni-1.2-flash"
+    assert captured_env["VIDEO_MODEL_NAME"] == "gemini-omni-1.2-flash"
 
 
 def test_ensure_supported_model_keeps_a_valid_cataloged_model(captured_env, monkeypatch):
     monkeypatch.setenv("VIDEO_ENGINE", "google-gemini")
-    monkeypatch.setenv("VIDEO_MODEL_NAME", "veo-3.1-fast-generate-preview")
-    assert state.ensure_supported_model("videos") == "veo-3.1-fast-generate-preview"
+    monkeypatch.setenv("VIDEO_MODEL_NAME", "veo-3.1-fast-generate-001")
+    assert state.ensure_supported_model("videos") == "veo-3.1-fast-generate-001"
     assert "VIDEO_MODEL_NAME" not in captured_env  # no rewrite for a valid model
 
 
 def test_ensure_supported_model_preserves_custom_model(captured_env, monkeypatch):
-    # A model the user set that is neither cataloged nor known-unavailable must
-    # survive — the custom-model escape hatch (ADR-0002).
+    # A model the user set that is neither cataloged nor retired must survive:
+    # the custom-model escape hatch (ADR-0002).
     monkeypatch.setenv("VIDEO_ENGINE", "google-gemini")
     monkeypatch.setenv("VIDEO_MODEL_NAME", "veo-9.9-experimental-001")
     assert state.ensure_supported_model("videos") == "veo-9.9-experimental-001"

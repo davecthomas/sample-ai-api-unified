@@ -11,7 +11,7 @@ multi-turn conversations with tool calling, structured output, classification
 with probabilities, automatic model fallback, embeddings, image generation,
 video generation, text-to-speech, and live spoken conversations with Amazon
 Nova Sonic or OpenAI Realtime. Prompts and conversations can turn on the
-provider's built-in tools, such as web search. It targets ai-api-unified 4.16,
+provider's built-in tools, such as web search. It targets ai-api-unified 4.17,
 and can also send its completions through the
 [ai-api-unified-http](https://github.com/davecthomas/ai-api-unified-http)
 gateway (1.45) instead of calling providers directly.
@@ -70,7 +70,10 @@ structured screen displays the full `strict_schema_prompt` text.
 The completions screen has both **Send** (the full reply arrives at once) and
 **Stream** (`send_prompt_streaming`), which renders the response token by token
 as the provider produces it, with a live cursor and a final chunk count. Ask for
-something longer (a story, an explanation) to watch it arrive. Streaming is
+something longer (a story, an explanation) to watch it arrive. **Stop** closes
+the stream at its next piece. A stopped stream still bills: the provider
+reports no usage for it, so the library prices the tokens it estimates were
+used and marks the cost event `estimated`. Streaming is
 unavailable while PII redaction middleware is enabled — the library cannot
 guarantee redaction across chunk boundaries — and the screen says so if you try.
 **Async send** runs the same prompt through `asend_prompt`, awaited on Textual's
@@ -94,7 +97,9 @@ the model writes it (and, on Claude with a thinking level set, its reasoning
 above it), then the last event's `turn` joins the history like a sent turn,
 tool calls included. Every completions engine streams turns from library 4.16.
 A stream can fail after some text, for instance when it ends early; the screen
-keeps that text above the error and leaves the history as it was. On Bedrock a
+keeps that text above the error and leaves the history as it was. **Stop**
+ends a streamed turn the same way as on the completions screen; the history
+leaves the stopped turn out, and the message stays in the box. On Bedrock a
 streamed turn needs the `bedrock:InvokeModelWithResponseStream` permission. A
 streamed turn cannot pin a model, so the library refuses one set in the options
 panel. **Tool-use demo**
@@ -205,14 +210,15 @@ mode you use:
 Which mode each Google capability requires (and the same table for every other
 provider's key requirements) is a library-level constraint, documented in the
 [`ai-api-unified` README's Google authentication section](https://github.com/davecthomas/ai-api-unified#readme).
-The short version: voice needs `service_account`, while multimodal-image
-embeddings and video-with-download need `api_key`.
+The short version: voice needs `service_account`, and so does Veo video,
+while multimodal-image embeddings need `api_key`. Gemini Omni video runs
+under either mode.
 
 To reconcile that split, this app lets you keep `service_account` as your base
-(for voice) and also set a `GOOGLE_GEMINI_API_KEY`: the Multimodal and Video
-screens then run just those two calls under a temporary `api_key` override,
-restoring `GOOGLE_AUTH_METHOD` afterward. Nothing is persisted, so your saved
-defaults never change.
+(for voice) and also set a `GOOGLE_GEMINI_API_KEY`: the Multimodal screen then
+runs its call under a temporary `api_key` override, restoring
+`GOOGLE_AUTH_METHOD` afterward. Nothing is persisted, so your saved defaults
+never change.
 
 The app recognizes both modes: in `service_account` mode Google reads as
 configured once the credentials file exists, without prompting for an API key.
@@ -269,10 +275,10 @@ engine option:
 
 | Capability | Engines |
 | --- | --- |
-| Completions | `openai` and `openai-responses` (GPT-6.1/6/5.6/5.5/5.4/5.2 and the deprecated 4.1/4o, via Chat Completions or the Responses API; `gpt-5.6-luna` by default), `claude` (native Anthropic Messages API: Fable 5.2/5.1/5, Opus 5.5/5/4.8/4.7/4.6, Sonnet 5.5/5/4.6, Haiku 5.5/4.5 — counts tokens), `google-gemini` (Gemini 4 Carbon/Argon/Hydrogen, 3.8/3.7/3.6/3.5 Flash, 3.5/3.1 Flash-Lite, 3.1 Pro preview, 2.5 Pro/Flash/Flash-Lite), `openai-compatible` (the [gateway](#the-ai-api-unified-http-gateway)), `bedrock` (any Bedrock model: Amazon Ergo, Nova and Nova 2 Lite, DeepSeek, Qwen, GLM), and the Bedrock-routed `nova`, `anthropic` (Claude 5.x on Bedrock), `llama`, `mistral`, `cohere`, `ai21` |
+| Completions | `openai` and `openai-responses` (GPT-6.3/6.2/6.1/6/5.6/5.5/5.4/5.2 and the deprecated 4.1/4o, via Chat Completions or the Responses API; `gpt-5.6-luna` by default), `claude` (native Anthropic Messages API: Fable 5.2/5.1/5, Opus 5.5/5/4.8/4.7/4.6, Sonnet 5.5/5/4.6, Haiku 5.5/4.5 — counts tokens), `google-gemini` (Gemini 4 Neon/Carbon/Hydrogen, 3.8/3.7/3.6/3.5 Flash, 3.5/3.1 Flash-Lite, 3.1 Pro preview, 2.5 Pro/Flash/Flash-Lite), `openai-compatible` (the [gateway](#the-ai-api-unified-http-gateway)), `bedrock` (any Bedrock model: Amazon Ergo, Nova and Nova 2 Lite, DeepSeek, Qwen, GLM; AWS offers GLM 5.3 and 5.4 to eligible accounts only), and the Bedrock-routed `nova`, `anthropic` (Claude 5.x on Bedrock), `llama`, `mistral`, `cohere`, `ai21` |
 | Embeddings | `openai` (3 models), `google-gemini` (`gemini-embedding-001`, multimodal `gemini-embedding-2`), `titan` (v1, v2) |
-| Images | `openai` (`gpt-image-2.6`/`2.5` Sunburst and Flare, `gpt-image-2`), `google-gemini` (`gemini-nano-banana-2.1`, `gemini-3.1-flash-image`, `gemini-3.1-flash-lite-image`, `gemini-3-pro-image`, `gemini-2.5-flash-image`), `nova-canvas` |
-| Videos | `openai` (no models: OpenAI retired Sora on 2026-09-24), `google-gemini` (Developer-API Veo models: `veo-3.1-generate-preview`, `veo-3.1-fast-generate-preview`, `veo-3.1-lite-generate-preview`), `nova-reel` |
+| Images | `openai` (`gpt-image-2.6`/`2.5` Sunburst and Flare, `gpt-image-2`), `google-gemini` (`gemini-nano-banana-3`, `gemini-nano-banana-2.1`, `gemini-3.1-flash-image`, `gemini-3.1-flash-lite-image`, `gemini-3-pro-image`, `gemini-2.5-flash-image`), `nova-canvas` |
+| Videos | `openai` (no models: OpenAI retired Sora on 2026-09-24), `google-gemini` (`gemini-omni-1.2-flash` by default, under either Google auth method; the Vertex-only `veo-3.1-generate-001`, `veo-3.1-fast-generate-001`, and `veo-3.1-lite-generate-001`), `nova-reel` |
 | Classification | `google-gemini-decisions` (`gemini-decision-1`), `openai-decisions` (`gpt-6-luna`, public beta), `jev` (TypeSafe; pick-one questions only), and through structured output `claude`, `google-gemini`, `openai`, `openai-responses`, `openai-compatible`, and `bedrock` (Ergo, DeepSeek, Qwen, GLM) |
 | Voice | `openai`, `google` (`gemini-3.8-flash-tts` by default, `gemini-3.8-flash-lite-tts`, and three Gemini TTS models Google retires in 2027), `azure`, `elevenlabs` |
 | Speech-to-speech | `nova-sonic` (`amazon.nova-2-5-sonic` by default, `amazon.nova-2-sonic-v1:0`), `openai-realtime` (`gpt-realtime-2.1` by default, `gpt-realtime-2.1-mini`, `gpt-realtime-1.5`) |
@@ -495,7 +501,9 @@ The second is not `project` because the ai-api-unified-http gateway sets
 Spend comes from the per-call `ai_api_call_cost` events, so it needs the
 observability middleware and **emit cost** on (Middleware screen); the screen
 says so when either is off. Each call's `ai_api_request_cost` event repeats
-those dollars, so the totals leave it out.
+those dollars, so the totals leave it out. A stream stopped early has a cost
+from estimated tokens: its event says "estimated", and the totals count how
+many such calls they include.
 
 The app also saves the same events one per line to
 `logs/events-<date>.jsonl`, so anything that reads JSON can filter them. The screen prints the `jq` command
@@ -536,18 +544,16 @@ jq -c 'select(.tag_customer_id == "cus_acme" and .tag_project_name == "support-b
   `.env` so a menu change applies at once; the warning goes to `./logs` only.
 - **Imagen or Veo failures on a fresh key**: image and video generation need
   a billing-enabled Google project; free-tier AI Studio keys may be rejected.
-- **`Model is not found: models/veo-...` (404)**: the two Google clients serve
-  different Veo catalogs — the Developer (api-key) client has the `veo-3.1-*`
-  preview family, while `veo-3.0-*`/`veo-2.0-*` GA names are Vertex-only. The
-  app's video path always calls through the Developer client (its download needs
-  the Files API), so the catalog lists the `veo-3.1-*` models and the video
-  screen heals a stale Vertex-only `VIDEO_MODEL_NAME` to the Developer-API
-  default before the call.
-- **`This method is only supported in the Gemini Developer client` (video)**:
-  Google video download needs `api_key` auth (see the library's Google
-  authentication section, linked above). Under `service_account`, the video
-  screen runs the call with a temporary `api_key` override when
-  `GOOGLE_GEMINI_API_KEY` is set (restored afterward); with no key set it says so.
+- **The OpenAI dashboard no longer lists the app's calls**: from library 4.17
+  every OpenAI call sends `store: false`, so OpenAI keeps no copy. A call that
+  passes `provider_options={"store": True}` is kept.
+- **`Gemini has no model 'veo-...'` (404)**: Google took Veo off the Gemini
+  Developer API on 2026-10-22, and Vertex AI serves it from regional endpoints
+  only. A Veo model needs `GOOGLE_AUTH_METHOD=service_account` and a
+  `GOOGLE_LOCATION` such as `us-central1`, not `global`; the video screen says
+  which one is missing before the call. `gemini-omni-1.2-flash` runs under
+  either auth method. A saved Veo preview model (`veo-3.1-*-preview`), now
+  retired, is replaced with the engine default.
 
 - **Classification says `429 quota_exhausted`, or speech-to-speech says
   `credit_balance_exhausted`**: the provider account has run out of credits.

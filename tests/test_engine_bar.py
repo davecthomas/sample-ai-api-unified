@@ -31,14 +31,14 @@ def _line(screen) -> str:
 def completions_env(offline_env, monkeypatch):
     # setenv records the originals, so teardown undoes the bar's own writes.
     monkeypatch.setenv("COMPLETIONS_ENGINE", "google-gemini")
-    monkeypatch.setenv("COMPLETIONS_MODEL_NAME", "gemini-4-argon")
+    monkeypatch.setenv("COMPLETIONS_MODEL_NAME", "gemini-4-carbon")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "")
 
 
 async def test_the_bar_shows_the_engine_and_model(completions_env):
     async with SampleApp().run_test(size=(120, 44)) as pilot:
         screen = pilot.app.query_one("CompletionsScreen")
-        assert _line(screen) == "engine: google-gemini · model: gemini-4-argon"
+        assert _line(screen) == "engine: google-gemini · model: gemini-4-carbon"
 
 
 async def test_a_custom_model_id_is_saved(completions_env):
@@ -47,7 +47,7 @@ async def test_a_custom_model_id_is_saved(completions_env):
         screen.query_one(EngineBar).query_one("#model", Button).press()
         await _wait_for(pilot, lambda: isinstance(pilot.app.screen, ChoiceModal))
         labels = [label for label, _ in pilot.app.screen._options]
-        assert "● gemini-4-argon" in labels and labels[-1] == "  Custom model…"
+        assert "● gemini-4-carbon" in labels and labels[-1] == "  Custom model…"
         pilot.app.screen.dismiss(pilot.app.screen._options[-1][1])
         await _wait_for(pilot, lambda: isinstance(pilot.app.screen, TextModal))
         pilot.app.screen.query_one("#text-value", Input).value = "gemini-5-preview"

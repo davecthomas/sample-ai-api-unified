@@ -3,6 +3,8 @@ offline: the factory returns a fake client."""
 
 from __future__ import annotations
 
+import asyncio
+import threading
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -18,7 +20,7 @@ from ai_api_unified.middleware.request_cost import (  # noqa: E402
     AIRequestCostReport,
 )
 from ai_api_unified.thinking import AIThinkingLevel, AIThinkingResolution  # noqa: E402
-from textual.widgets import Input, Select  # noqa: E402
+from textual.widgets import Button, Input, Select  # noqa: E402
 
 from sample_ai_api_unified import middleware_profile as mp  # noqa: E402
 from sample_ai_api_unified import results  # noqa: E402
@@ -244,6 +246,43 @@ async def test_a_stream_error_is_shown_and_the_app_stays_up(offline_env, client)
         assert pilot.app.query("CompletionsScreen")
 
 
+async def test_stop_closes_the_stream_at_its_next_piece(offline_env, client):
+    first_piece, resume = threading.Event(), threading.Event()
+
+    class _Stream:
+        closed = False
+
+        def __iter__(self):
+            yield "Once "
+            first_piece.set()
+            resume.wait(5)
+            yield "upon "
+            yield "a time."
+
+        def close(self):
+            _Stream.closed = True
+
+    client.send_prompt_streaming = lambda prompt, *, other_params=None: _Stream()
+    async with SampleApp().run_test(size=(120, 44)) as pilot:
+        screen = await _screen(pilot)
+        stop = screen.query_one("#stop", Button)
+        assert stop.disabled  # nothing to stop yet
+        screen.query_one("#stream", Button).press()
+        await asyncio.to_thread(first_piece.wait, 5)
+        await pilot.pause()
+        assert not stop.disabled
+        stop.press()
+        await pilot.pause()
+        resume.set()
+        await pilot.app.workers.wait_for_complete()
+        await pilot.pause()
+        out = screen._last_result
+        assert _Stream.closed
+        assert "Once" in out and "upon" not in out and "stopped after 1 chunks" in out
+        assert "estimated" in out
+        assert stop.disabled
+
+
 # ── counting tokens ───────────────────────────────────────────────────
 
 
@@ -341,6 +380,21 @@ def test_summary_names_a_pin_cache_hit_thinking_and_flags():
     assert "response cache hit, saved $0.010000" in text
     assert "thinking high applied as medium (clamped)" in text
     assert "guardrail flags: pii" in text and "request req_1" in text
+
+
+def test_summary_counts_cache_writes_and_estimated_calls():
+    usage = AITokenUsage(
+        input_tokens=1200,
+        output_tokens=40,
+        cached_input_tokens=300,
+        cache_write_30m_tokens=500,
+        cache_write_12h_tokens=100,
+    )
+    result = _result(usage=usage)
+    cost = result.cost.model_copy(update={"estimated_calls": 1})
+    text = results.summary(result.model_copy(update={"cost": cost}))
+    assert "1,200 in / 40 out tokens (300 cached, 600 written to cache)" in text
+    assert "$0.000123 (1 estimated)" in text
 
 
 def test_summary_names_the_attempts_a_fallback_skipped():

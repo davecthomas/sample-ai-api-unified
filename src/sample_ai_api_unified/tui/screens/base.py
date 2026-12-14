@@ -8,7 +8,9 @@ height and scrolls, and a collapsible observability pane. A subclass sets
 Before a call, a screen checks ``require_text`` for its input and
 ``require_ready`` for the engine; each explains in the result pane what is
 missing. ``run_blocking``, ``run_awaitable``, and ``run_streaming`` run the
-call off the UI and report a failure through ``report_error``.
+call off the UI and report a failure through ``report_error``. A screen that
+streams adds a Stop button (``stop_button``), which ends the stream at its
+next piece.
 
 Every worker a screen starts runs with the customer and project picked in the
 sidebar as caller tags (``call_tags.bind``), so each library call is tagged
@@ -17,15 +19,17 @@ without the screens doing anything.
 
 from __future__ import annotations
 
+import threading
 from typing import Any, Awaitable, Callable
 
+from textual import on
 from textual.app import ComposeResult
 from textual.containers import Vertical, VerticalScroll
 from rich.errors import MarkupError
 from rich.markup import escape
 from rich.text import Text
 from textual.css.query import NoMatches
-from textual.widgets import Collapsible, Label, Static
+from textual.widgets import Button, Collapsible, Label, Static
 from textual.worker import WorkerFailed
 
 from ... import call_tags, catalog, errors, readiness, state
@@ -33,6 +37,13 @@ from ..widgets import EngineBar, ObservabilityLog, PromptOptionsPanel
 
 #: What a runner does with its result when the caller names no handler.
 ShowResult = Callable[[Any], None]
+
+#: Shown under a stream the user stopped. The provider reports no usage for a
+#: stopped stream, so the library prices the tokens it estimates were used.
+STOPPED_COST_NOTE = (
+    "Stopped streams still bill. The cost event marks this one estimated "
+    "(Observability events, below)."
+)
 
 
 class CapabilityScreen(Vertical):
@@ -50,6 +61,8 @@ class CapabilityScreen(Vertical):
     #: Plain text of the most recent result, kept so the user can copy it
     #: (errors included) with the app's "y" binding.
     _last_result: str = ""
+    #: Set by the Stop button while a stream runs.
+    _stream_stop: threading.Event | None = None
 
     def compose(self) -> ComposeResult:
         yield Label(self.title_text, classes="screen-title")
@@ -282,18 +295,26 @@ class CapabilityScreen(Vertical):
                     "\n" + errors.report(error, action=f"{description}: the tool results").markup()
                 )
 
+        stop = self.start_stoppable()
+
         def worker() -> None:
             parts: list[str] = []
             stream = None
+            stopped = False
             try:
                 stream = open_stream()
                 for chunk in stream:
+                    if stop.is_set():
+                        stream.close()
+                        stopped = True
+                        break
                     parts.append(str(chunk))
                     self.app.call_from_thread(
                         self._render_stream, result_id, prefix, "".join(parts), len(parts), False
                     )
             except Exception as error:  # noqa: BLE001 - the error boundary for the stream
                 extra = ending(stream)
+                self.app.call_from_thread(self.end_stoppable)
                 self.app.call_from_thread(
                     self._stream_failed,
                     error,
@@ -305,14 +326,58 @@ class CapabilityScreen(Vertical):
                 )
                 return
             extra = ending(stream)
+            self.app.call_from_thread(self.end_stoppable)
             self.app.call_from_thread(
-                self._render_stream, result_id, prefix, "".join(parts), len(parts), True, extra
+                self._render_stream,
+                result_id,
+                prefix,
+                "".join(parts),
+                len(parts),
+                True,
+                extra,
+                stopped,
             )
 
         self.run_worker(worker, thread=True, exclusive=False, exit_on_error=False)
 
+    # ── stopping a stream ────────────────────────────────────────────
+
+    @staticmethod
+    def stop_button() -> Button:
+        """The Stop button a streaming screen composes, disabled until a
+        stream starts."""
+        return Button("Stop", id="stop", variant="error", disabled=True)
+
+    def start_stoppable(self) -> threading.Event:
+        """A stop flag for the stream about to start, which the Stop button
+        sets. The stream reads it as each piece arrives, so it stops at the
+        next piece. Call ``end_stoppable`` when the stream ends."""
+        self._stream_stop = threading.Event()
+        self._enable_stop(True)
+        return self._stream_stop
+
+    def end_stoppable(self) -> None:
+        self._stream_stop = None
+        self._enable_stop(False)
+
+    def _enable_stop(self, enabled: bool) -> None:
+        for button in self.query("#stop").results(Button):
+            button.disabled = not enabled
+
+    @on(Button.Pressed, "#stop")
+    def _stop_pressed(self) -> None:
+        if self._stream_stop is not None:
+            self._stream_stop.set()
+
     def _render_stream(
-        self, result_id: str, prefix: str, text: str, chunk_count: int, done: bool, extra: str = ""
+        self,
+        result_id: str,
+        prefix: str,
+        text: str,
+        chunk_count: int,
+        done: bool,
+        extra: str = "",
+        stopped: bool = False,
     ) -> None:
         if not self.is_mounted:
             return
@@ -322,7 +387,14 @@ class CapabilityScreen(Vertical):
         # the app's own decorations below are real markup.
         safe = f"{escape(prefix)}{escape(text)}"
         if done:
-            body = f"{safe}\n\n[dim]— streamed {chunk_count} chunks[/dim]"
+            ending = (
+                f"stopped after {chunk_count} chunks"
+                if stopped
+                else f"streamed {chunk_count} chunks"
+            )
+            body = f"{safe}\n\n[dim]— {ending}[/dim]"
+            if stopped:
+                body += f"\n[dim]{STOPPED_COST_NOTE}[/dim]"
             if extra:
                 body += f"\n{extra}"
         else:

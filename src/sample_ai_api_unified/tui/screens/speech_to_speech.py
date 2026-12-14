@@ -98,7 +98,7 @@ class SpeechToSpeechScreen(CapabilityScreen):
             yield Switch(value=True, id="time-tool")
         with Horizontal(classes="actions"):
             yield Button("Start", variant="primary", id="start")
-            yield Button("Stop", variant="error", id="stop", disabled=True)
+            yield self.stop_button()
             yield Button("Voice…", id="voice")
             yield Static("", classes="field-label", id="voice-line")
         with Horizontal(classes="form-row"):

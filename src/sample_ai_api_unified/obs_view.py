@@ -117,6 +117,9 @@ class Totals:
     input_tokens: int = 0
     output_tokens: int = 0
     usd: Decimal = Decimal(0)
+    #: Calls priced from an estimate of their tokens, such as a stream the
+    #: caller stopped before the provider reported its usage.
+    estimated: int = 0
 
     def add(self, event: Mapping[str, Any]) -> None:
         name = event.get("event_name")
@@ -130,6 +133,7 @@ class Totals:
             self.input_tokens += _int(event.get("input_tokens"))
             self.output_tokens += _int(event.get("output_tokens"))
             self.usd += _usd(event.get("usd_cost"))
+            self.estimated += bool(event.get("estimated"))
 
 
 def totals_by(events: Iterable[Mapping[str, Any]], tag: str) -> dict[str, Totals]:
@@ -212,9 +216,13 @@ def detail(event: Mapping[str, Any]) -> str:
         text = money(_usd(event.get("usd_cost")))
         if event.get("outcome") == "error":
             text += " (failed call)"
+        if event.get("estimated"):
+            text += " (estimated: the stream stopped early)"
         return text
     if name == REQUEST_COST:
-        return f"total {money(_usd(event.get('total_usd')))}"
+        text = f"total {money(_usd(event.get('total_usd')))}"
+        estimated = _int(event.get("estimated_calls"))
+        return text + (f" ({estimated} estimated)" if estimated else "")
     return ""
 
 
@@ -303,6 +311,7 @@ def render(
     lines.append(
         f"[b]{escape(describe_filters(filters))}[/b]  "
         f"{total.calls} calls · {total.errors} errors · {money(total.usd)}"
+        + (f" ({total.estimated} estimated)" if total.estimated else "")
     )
     if not picked:
         lines += [

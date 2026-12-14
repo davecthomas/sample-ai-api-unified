@@ -7,6 +7,8 @@ turn, and ``build_tool_result_message`` answers a tool call.
 ``asend_conversation`` is the async twin, awaited on Textual's event loop.
 ``send_conversation_streaming`` sends the same turn and yields its text as the
 model writes it, then one last event carrying the finished ``AITurnResult``.
+Stop closes the stream; the library prices a stopped turn from the tokens it
+estimates were used, and the history leaves it out.
 
 Chat turns and the tool-use demo take the options panel, built-in tools
 included. Two kinds of turn wait for the user:
@@ -27,6 +29,7 @@ request down the chain.
 from __future__ import annotations
 
 import asyncio
+import threading
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any, Literal
@@ -40,7 +43,7 @@ from textual.widgets import Button, Input
 from ... import builtin_tools, fallback, results, state
 from ...prompt_options import PromptOptions
 from ..widgets import PromptOptionsPanel
-from .base import CapabilityScreen
+from .base import STOPPED_COST_NOTE, CapabilityScreen
 
 # send_conversation is a method on the completions client, so this screen gates
 # on the completions engine like the other completion-backed screens.
@@ -162,6 +165,7 @@ class ConversationScreen(CapabilityScreen):
         with Horizontal(classes="actions"):
             yield Button("Send turn", variant="primary", id="send")
             yield Button("Stream turn", id="stream")
+            yield self.stop_button()
             yield Button("Async turn", id="async")
             yield Button("Fail-fast turn", id="failfast")
         pending = Horizontal(
@@ -410,9 +414,18 @@ class ConversationScreen(CapabilityScreen):
                 turn = await client.asend_conversation(system_prompt, messages, **kwargs)
             elif how == "stream":
                 streamed = _Streamed(you=message + images if pending is None else None)
+                stop = self.start_stoppable()
                 turn = await asyncio.to_thread(
-                    self._stream_turn, client, system_prompt, messages, kwargs, streamed
+                    self._stream_turn, client, system_prompt, messages, kwargs, streamed, stop
                 )
+                if turn is None:
+                    self.set_result(
+                        "result",
+                        self._render_streamed(streamed, cursor=False)
+                        + "\n\n[dim]— stopped; the turn is not added to the history[/dim]"
+                        + f"\n[dim]{STOPPED_COST_NOTE}[/dim]",
+                    )
+                    return
             else:
                 turn = await asyncio.to_thread(
                     partial(client.send_conversation, system_prompt, messages, **kwargs)
@@ -445,23 +458,36 @@ class ConversationScreen(CapabilityScreen):
             self.report_error(error, action="The conversation turn", above=above)
         finally:
             self._busy = False
+            if how == "stream":
+                self.end_stoppable()
 
     def _stream_turn(
-        self, client, system_prompt: str, messages: list, kwargs: dict, streamed: _Streamed
+        self,
+        client,
+        system_prompt: str,
+        messages: list,
+        kwargs: dict,
+        streamed: _Streamed,
+        stop: threading.Event,
     ) -> Any:
         """Send a turn with ``send_conversation_streaming`` on a worker thread,
-        showing its text as it arrives, and return the finished turn. Tool calls
-        arrive whole on the last event's ``turn``."""
+        showing its text as it arrives, and return the finished turn, or None
+        when ``stop`` ended the stream first. Tool calls arrive whole on the
+        last event's ``turn``."""
         turn = None
-        for event in client.send_conversation_streaming(system_prompt, messages, **kwargs):
+        stream = client.send_conversation_streaming(system_prompt, messages, **kwargs)
+        for event in stream:
             if event.turn is not None:
                 turn = event.turn
-                continue
-            streamed.thinking += event.thinking or ""
-            streamed.text += event.text or ""
-            self.app.call_from_thread(
-                self.set_result, "result", self._render_streamed(streamed, cursor=True)
-            )
+            elif stop.is_set():
+                stream.close()
+                break
+            else:
+                streamed.thinking += event.thinking or ""
+                streamed.text += event.text or ""
+                self.app.call_from_thread(
+                    self.set_result, "result", self._render_streamed(streamed, cursor=True)
+                )
         return turn
 
     # ── tool-use demo (self-contained loop, own message list) ────────
