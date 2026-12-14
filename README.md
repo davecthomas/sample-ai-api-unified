@@ -11,11 +11,13 @@ multi-turn conversations with tool calling, structured output, classification
 with probabilities, automatic model fallback, embeddings, image generation,
 video generation, text-to-speech, and live spoken conversations with Amazon
 Nova Sonic or OpenAI Realtime. Prompts and conversations can turn on the
-provider's built-in tools, such as web search. It targets ai-api-unified 4.15,
-and can also send its completions
-through the
+provider's built-in tools, such as web search. It targets ai-api-unified 4.16,
+and can also send its completions through the
 [ai-api-unified-http](https://github.com/davecthomas/ai-api-unified-http)
 gateway (1.45) instead of calling providers directly.
+
+The app follows semantic versioning. [CHANGELOG.md](CHANGELOG.md) lists each
+release and what raises each part of the version.
 
 Out of the box, completions run on Anthropic Claude (`claude-opus-5`) with
 Google Gemini (`gemini-3.8-flash`) as the fallback. Embeddings, images, video,
@@ -267,9 +269,9 @@ engine option:
 
 | Capability | Engines |
 | --- | --- |
-| Completions | `openai` and `openai-responses` (GPT-6.1/6/5.6/5.5/5.4/5.2/5 and the deprecated 4.1/4o, via Chat Completions or the Responses API; `gpt-5.6-luna` by default), `claude` (native Anthropic Messages API: Fable 5.2/5.1/5, Opus 5.5/5/4.8/4.7/4.6, Sonnet 5.5/5/4.6, Haiku 5.5/4.5 — counts tokens), `google-gemini` (Gemini 4 Carbon/Argon/Hydrogen, 3.8/3.7/3.6/3.5 Flash, 3.5/3.1 Flash-Lite, 3.1 Pro preview, 2.5 Pro/Flash/Flash-Lite), `openai-compatible` (the [gateway](#the-ai-api-unified-http-gateway)), `bedrock` (any Bedrock model: Amazon Ergo, Nova and Nova 2 Lite, DeepSeek, Qwen, GLM), and the Bedrock-routed `nova`, `anthropic` (Claude 5.x on Bedrock), `llama`, `mistral`, `cohere`, `ai21` |
+| Completions | `openai` and `openai-responses` (GPT-6.1/6/5.6/5.5/5.4/5.2 and the deprecated 4.1/4o, via Chat Completions or the Responses API; `gpt-5.6-luna` by default), `claude` (native Anthropic Messages API: Fable 5.2/5.1/5, Opus 5.5/5/4.8/4.7/4.6, Sonnet 5.5/5/4.6, Haiku 5.5/4.5 — counts tokens), `google-gemini` (Gemini 4 Carbon/Argon/Hydrogen, 3.8/3.7/3.6/3.5 Flash, 3.5/3.1 Flash-Lite, 3.1 Pro preview, 2.5 Pro/Flash/Flash-Lite), `openai-compatible` (the [gateway](#the-ai-api-unified-http-gateway)), `bedrock` (any Bedrock model: Amazon Ergo, Nova and Nova 2 Lite, DeepSeek, Qwen, GLM), and the Bedrock-routed `nova`, `anthropic` (Claude 5.x on Bedrock), `llama`, `mistral`, `cohere`, `ai21` |
 | Embeddings | `openai` (3 models), `google-gemini` (`gemini-embedding-001`, multimodal `gemini-embedding-2`), `titan` (v1, v2) |
-| Images | `openai` (`gpt-image-2.6`/`2.5` Sunburst and Flare, `gpt-image-2`, `gpt-image-1.5`, `gpt-image-1-mini`), `google-gemini` (`gemini-nano-banana-2.1`, `gemini-3.1-flash-image`, `gemini-3.1-flash-lite-image`, `gemini-3-pro-image`, `gemini-2.5-flash-image`), `nova-canvas` |
+| Images | `openai` (`gpt-image-2.6`/`2.5` Sunburst and Flare, `gpt-image-2`), `google-gemini` (`gemini-nano-banana-2.1`, `gemini-3.1-flash-image`, `gemini-3.1-flash-lite-image`, `gemini-3-pro-image`, `gemini-2.5-flash-image`), `nova-canvas` |
 | Videos | `openai` (no models: OpenAI retired Sora on 2026-09-24), `google-gemini` (Developer-API Veo models: `veo-3.1-generate-preview`, `veo-3.1-fast-generate-preview`, `veo-3.1-lite-generate-preview`), `nova-reel` |
 | Classification | `google-gemini-decisions` (`gemini-decision-1`), `openai-decisions` (`gpt-6-luna`, public beta), `jev` (TypeSafe; pick-one questions only), and through structured output `claude`, `google-gemini`, `openai`, `openai-responses`, `openai-compatible`, and `bedrock` (Ergo, DeepSeek, Qwen, GLM) |
 | Voice | `openai`, `google` (`gemini-3.8-flash-tts` by default, `gemini-3.8-flash-lite-tts`, and three Gemini TTS models Google retires in 2027), `azure`, `elevenlabs` |
