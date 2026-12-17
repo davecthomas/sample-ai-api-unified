@@ -8,9 +8,9 @@
 # touches pyproject.toml or poetry.lock.
 
 LOCAL_LIB ?= ../ai_api_unified
-# The oldest release with every capability the app uses (built-in tools).
-MIN_LIB ?= 4.17.0
-EXTRAS ?= openai,openai_speech,google_gemini,bedrock,bedrock_speech,anthropic,azure_tts,elevenlabs,typesafe,video_frames,similarity_score,middleware-pii-redaction
+# The oldest release with every capability the app uses (the ADK model class).
+MIN_LIB ?= 4.18.0
+EXTRAS ?= openai,openai_speech,google_gemini,bedrock,bedrock_speech,anthropic,azure_tts,elevenlabs,typesafe,video_frames,similarity_score,middleware-pii-redaction,adk
 POETRY ?= poetry
 # botocore reads an `aws login` profile (AWS_PROFILE) only with its CRT extra,
 # which the library's bedrock extra does not pull in. Installed beside the

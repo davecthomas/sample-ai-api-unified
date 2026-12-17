@@ -9,7 +9,7 @@ Guide for AI coding agents working in this repository.
 Textual terminal UI (TUI) that calls real providers (OpenAI, Anthropic Claude,
 Google Gemini, AWS Bedrock, Azure, ElevenLabs) through the library's single API.
 Each screen covers one capability: completions, conversations with tool calling,
-structured output, classification, embeddings, image generation, video generation, voice,
+a Google ADK agent, structured output, classification, embeddings, image generation, video generation, voice,
 speech-to-speech, middleware, observability, and providers. The providers screen also sets up model fallback.
 
 It is a demo and a manual test bed for the library, not a library itself.
@@ -34,6 +34,13 @@ It is a demo and a manual test bed for the library, not a library itself.
 - `src/sample_ai_api_unified/speech.py` — the speech-to-speech session loop,
   audio devices, and transcript, kept out of the screen so tests drive them
   with fakes (`tests/speech_fakes.py`)
+- `src/sample_ai_api_unified/adk_agent.py` — the Google ADK agent: an
+  `LlmAgent` on the library's `UnifiedLlm` with a `get_weather` tool, its
+  SQLite session store (`paths.ADK_SESSIONS_PATH`), a turn, and the transcript
+  with each response's `custom_metadata` line. `run` runs its coroutines on
+  one event loop that stays open, in the calling worker's context, so the
+  call tags carry over; tests drive it with a scripted ADK model
+  (`tests/adk_fakes.py`)
 - `src/sample_ai_api_unified/prompt_options.py` — the per-call options a prompt
   carries (system prompt, max tokens, timeout, thinking, prompt and response
   cache, model pin, images, and for conversation and structured calls
