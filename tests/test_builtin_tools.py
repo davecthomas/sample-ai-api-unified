@@ -319,6 +319,14 @@ def test_summary_lists_each_tool_call_its_files_and_the_sources(tmp_path):
     assert "Sources:\n  1. x on PyPI\n     https://pypi.org/p/x" in text
 
 
+@pytest.mark.parametrize("usd_saved", [Decimal("0.0012"), None])
+def test_a_cached_answer_keeps_its_saved_files(tmp_path, usd_saved):
+    turn = _turn(builtin_tool_calls=[_code_call()], cache_hit=True, usd_saved=usd_saved)
+    text = results.summary(turn, {(0, 0): tmp_path / "plot.png"})
+    assert "response cache hit" in text
+    assert f"file saved to {tmp_path / 'plot.png'}" in text
+
+
 def test_summary_says_what_to_do_about_an_empty_answer():
     assert "raise max tokens" in results.summary(_turn(""))
 

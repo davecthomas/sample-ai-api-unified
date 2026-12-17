@@ -193,8 +193,8 @@ def summary(result: Any, saved: dict[tuple[int, int], Path] | None = None) -> st
     served.append(_total(report))
     details = []
     if result.cache_hit:
-        saved = f", saved {usd(result.usd_saved)}" if result.usd_saved else ""
-        details.append(f"response cache hit{saved}")
+        saving = f", saved {usd(result.usd_saved)}" if result.usd_saved else ""
+        details.append(f"response cache hit{saving}")
     # AIPromptResult has no temperature: send_prompt takes none.
     for note in (_thinking(result.thinking), _temperature(getattr(result, "temperature", None))):
         if note:
