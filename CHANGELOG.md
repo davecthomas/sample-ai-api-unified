@@ -16,6 +16,13 @@ release raises one part of the version:
 
 A change to tests or CI alone raises no version.
 
+## [1.2.1] - 2026-12-17
+
+- An answer from the response cache whose built-in tools returned a file
+  showed "Unexpected AttributeError" in place of the answer when the cache
+  saved money, and left out where the file was saved when it saved nothing.
+  It now shows the answer and the file's path.
+
 ## [1.2.0] - 2026-12-17
 
 Moves the app to ai-api-unified 4.18.0 or later, and installs its `adk`
