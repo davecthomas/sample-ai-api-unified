@@ -42,6 +42,7 @@ async def test_keybindings_navigate(offline_env):
     [
         ("completions", "CompletionsScreen"),
         ("conversation", "ConversationScreen"),
+        ("adk", "AdkScreen"),
         ("structured", "StructuredScreen"),
         ("embeddings", "EmbeddingsScreen"),
         ("images", "ImagesScreen"),

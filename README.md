@@ -11,8 +11,9 @@ multi-turn conversations with tool calling, structured output, classification
 with probabilities, automatic model fallback, embeddings, image generation,
 video generation, text-to-speech, and live spoken conversations with Amazon
 Nova Sonic or OpenAI Realtime. Prompts and conversations can turn on the
-provider's built-in tools, such as web search. It targets ai-api-unified 4.17,
-and can also send its completions through the
+provider's built-in tools, such as web search, and a Google ADK agent can send
+its model calls through the library. It targets ai-api-unified 4.18, and can
+also send its completions through the
 [ai-api-unified-http](https://github.com/davecthomas/ai-api-unified-http)
 gateway (1.45) instead of calling providers directly.
 
@@ -27,8 +28,8 @@ Nova Sonic, with OpenAI Realtime as the other engine. Change any of it from the
 Providers screen.
 
 The TUI has sidebar navigation, a collapsible observability pane, and modal
-dialogs, with a screen for each capability: completions, structured responses,
-classification, embeddings, image generation, video generation, voice, speech-to-speech,
+dialogs, with a screen for each capability: completions, conversation, a Google
+ADK agent, structured responses, classification, embeddings, image generation, video generation, voice, speech-to-speech,
 middleware, observability, and providers/config. Under the navigation, two
 **Acting as** pickers choose a customer and a project; every call after that is
 tagged with them, and the Observability screen filters the log and the spend
@@ -46,6 +47,7 @@ expanding it scrolls it into view.
 | --- | --- |
 | Completions | `send_prompt_with_result` and `asend_prompt_with_result` (the reply plus the engine, model, tokens, cost, cache hit, thinking, guardrail flags and fallback that served it), `send_prompt_streaming`, `count_tokens` (Claude and Bedrock). Per-call options: system prompt, `max_response_tokens`, `request_timeout_seconds`, thinking level, prompt-cache hint, response-cache mode, a model pin, attached images, and built-in tools (`other_params.builtin_tools`; see [Built-in tools](#built-in-tools)). A streamed prompt shows its tools after the last piece. `submit_batch`/`get_batch`/`get_batch_results` (Claude Message Batches), pricing and lifecycle via `capabilities.pricing` and `compute_completion_cost` |
 | Conversation | Multi-turn `send_conversation` → `AITurnResult` (text, `finish_reason`, `usage`, cost, and built-in tool results), with the same options panel plus temperature, no fallback, and `builtin_tools=`; Continue resumes a turn that finished `paused`, and Approve or Deny answers an MCP server's approval request; a streamed turn via `send_conversation_streaming` (text as the model writes it, then the finished `AITurnResult`); a caller-owned tool-use loop with `AITool` + `extend_messages_with_turn` + `build_tool_result_message` (gated on `supports_tool_use`); an async turn via `asend_conversation` on the event loop (gated on `supports_async`); a fail-fast turn with `request_timeout_seconds` + `provider_options` carrying the reserved `retry_policy` override |
+| Google ADK agent | `ai_api_unified.adk.UnifiedLlm` as the model of an ADK `LlmAgent` with a `get_weather` tool; a new `UnifiedLlm` and `Runner` for every turn on a `SqliteSessionService` session, resumed after a restart; streaming with `RunConfig(streaming_mode=StreamingMode.SSE)` and Stop; each response's `custom_metadata["ai_api_unified"]` (engine, model, provider, pin or router tier, cost); a model pin (`ai-api-unified/<engine>:<model>`) and `provider_options={"retry_policy": "none"}`. See [Google ADK agent](#google-adk-agent) |
 | Structured responses | An editable prompt and JSON schema, with Person, Sentiment, Contact card and Invoice lines templates. `send_structured_output` and `asend_structured_output` with `response_schema` return `AIStructuredOutputResult` (parsed `data`, `finish_reason`, usage, cost, and the model that answered). Options: system prompt, max tokens, timeout, temperature, thinking, prompt and response cache, model pin, no fallback, and images as `media_part`s. `StructuredOutputValidationError` shows the raw answer. `strict_schema_prompt` runs on the same schema, and its 2,048-token floor raises `StructuredResponseTokenLimitError` |
 | Classification | `AIFactory.get_ai_classifier_client()`; `classify_choice`, `classify_predicate`, and `classify_score` → `AIClassificationResult` (`choice`, `probability`, `score`, `probabilities`, `confidence`, `usage`, `latency_ms`); the engine's `capabilities` (question kinds, `pricing`); pictures described first through `send_conversation` with `media_part`, since no classifier reads images |
 | Embeddings | `generate_embeddings`, batches, cosine similarity, multimodal embeddings (`gemini-embedding-2`), capabilities descriptor |
@@ -189,8 +191,8 @@ make setup-pypi    # app deps + latest ai-api-unified release from PyPI
 
 Both targets install every provider extra (OpenAI, Anthropic, Google Gemini,
 Bedrock, Bedrock speech, OpenAI speech, Azure TTS, ElevenLabs, TypeSafe, video
-frames, similarity, PII redaction) and
-the `en_core_web_sm` spaCy model used by PII detection.
+frames, similarity, PII redaction, Google ADK) and the `en_core_web_sm` spaCy
+model used by PII detection.
 
 `make env` seeds `.env` from the local library checkout when one exists,
 falling back to `env_template`. A `.env` with zero keys works: when you first
@@ -330,6 +332,50 @@ lists, the file goes back as it was. `models_example.json` has an example:
 Claude keeps every tool, the other engines get a shorter list, and no engine
 gets the tools that run on the caller's machine. The library reads
 `./models.json`, or the file `AI_MODELS_CONFIG` names.
+
+## Google ADK agent
+
+[Google ADK](https://google.github.io/adk-docs/) agents call their model
+through a model class. ai-api-unified 4.18 ships one, `UnifiedLlm`
+(`ai_api_unified.adk`, from the `adk` extra). An agent built on it sends each
+model call through a completions client built like
+`AIFactory.get_ai_completions_client()`, so it uses the completions engine,
+model, and fallback chain set on the Providers screen.
+
+The Google ADK agent screen runs an `LlmAgent` with one tool, `get_weather`,
+which returns a fixed temperature for each city. `UnifiedLlm` keeps nothing
+between calls: the ADK session holds the conversation and each turn's
+provider data. So the screen sends every turn through a new `UnifiedLlm` and
+`Runner`, which read the session from SQLite (`adk_sessions.db`, in the folder
+the app runs from). The screen opens on the newest stored session, so you can
+quit the app and carry on where you left off. **New session** starts over;
+earlier sessions stay in the file.
+
+- **Send** runs a turn. The transcript shows each message, the model's
+  reasoning when it returns any, each tool call and its result, and under each
+  model response the line the library adds to its
+  `custom_metadata["ai_api_unified"]`: engine, model, provider, model pin or
+  router tier, tokens, and cost. A line under the transcript counts the
+  turn's model calls and tool calls and adds up their cost.
+- **Stream** runs the turn with `RunConfig(streaming_mode=StreamingMode.SSE)`:
+  partial events carry the text as the model writes it, and a final event
+  holds the whole response. **Stop** ends the turn at its next piece. The
+  session keeps the message but not the partial answer, and the library
+  prices the stopped call from the tokens it estimates were used.
+- **Demo** starts a new session and asks for the weather in Lisbon, a turn
+  that calls the tool. Then a second `UnifiedLlm` streams the answer to a
+  follow-up: which city, and what temperature did the tool report? The
+  second model can answer only from the tool result stored in the session.
+- **pin the selected model** names the agent's model
+  `ai-api-unified/<engine>:<model>`, from the engine bar, which pins every
+  call to that model. A pinned model answers in one piece, even when
+  streamed.
+- **one attempt** passes `provider_options={"retry_policy": "none"}`, which
+  turns off the provider SDK's retries for the agent's calls.
+
+The agent's model calls are conversation turns, so, as on the Conversation
+screen, the agent cannot run while PII redaction is on. Its calls carry the
+customer and project picked under **Acting as**, like every other call.
 
 ## Classification
 

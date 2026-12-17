@@ -21,7 +21,8 @@ jobs:
       - name: Install dependencies
         run: |
           poetry install --all-extras
-          poetry run pip install --quiet "ai-api-unified>=4.17.0"
+          # The adk extra brings google-adk, which the ADK agent tests run on.
+          poetry run pip install --quiet "ai-api-unified[adk]>=4.18.0"
       - name: Lint
         run: |
           poetry run ruff check src tests scripts

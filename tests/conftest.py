@@ -35,6 +35,8 @@ def offline_env(monkeypatch, tmp_path):
     from sample_ai_api_unified import paths
 
     monkeypatch.setattr(paths, "ENV_PATH", tmp_path / ".env")
+    # The ADK screen opens its session store when it mounts.
+    monkeypatch.setattr(paths, "ADK_SESSIONS_PATH", tmp_path / "adk_sessions.db")
     # A blank AI_MODELS_CONFIG turns models.json off, so a developer's own
     # file cannot change what the library offers in a test.
     monkeypatch.setenv("AI_MODELS_CONFIG", "")

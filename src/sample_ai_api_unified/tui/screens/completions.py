@@ -202,16 +202,7 @@ class CompletionsScreen(CapabilityScreen):
         if request is None:
             return
         prompt, options = request
-        # The library refuses to stream while PII redaction is on, since
-        # redaction cannot span chunks. Checking first gives a clearer message.
-        from ... import middleware_profile as mp
-
-        if mp.read_profile().pii.enabled:
-            self.set_result(
-                "result",
-                "[yellow]Streaming is unavailable while PII redaction is on. Turn it "
-                "off on the Middleware screen to stream.[/yellow]",
-            )
+        if not self.require_pii_off("Streaming", "redaction cannot span the pieces of a stream"):
             return
         ignored = options.not_in_params()
         if ignored:

@@ -34,6 +34,11 @@ from sample_ai_api_unified.tui.app import SampleApp  # noqa: E402
             errors.ERROR,
             "A package this call needs is not installed",
         ),
+        (
+            ImportError("ai_api_unified.adk needs google-adk."),
+            errors.ERROR,
+            "A package this call needs is not installed",
+        ),
         (AiProviderConfigurationError("no key"), errors.ERROR, "Configuration problem"),
         (
             aiu.AiProviderRequestError(

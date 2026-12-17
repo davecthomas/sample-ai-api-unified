@@ -43,7 +43,7 @@ from textual.widgets import Button, Input
 from ... import builtin_tools, fallback, results, state
 from ...prompt_options import PromptOptions
 from ..widgets import PromptOptionsPanel
-from .base import STOPPED_COST_NOTE, CapabilityScreen
+from .base import CONVERSATION_PII_REASON, STOPPED_COST_NOTE, CapabilityScreen
 
 # send_conversation is a method on the completions client, so this screen gates
 # on the completions engine like the other completion-backed screens.
@@ -185,21 +185,6 @@ class ConversationScreen(CapabilityScreen):
 
     # ── gating helpers ───────────────────────────────────────────────
 
-    def _pii_blocked(self) -> bool:
-        """send_conversation raises while PII redaction is on (replayed turn
-        content is opaque and can't be redacted), so pre-check like streaming."""
-        from ... import middleware_profile as mp
-
-        if mp.read_profile().pii.enabled:
-            self.set_result(
-                "result",
-                "[yellow]Conversation turns are unavailable while PII redaction is "
-                "enabled — replayed turn content is opaque and can't be redacted. "
-                "Disable it on the Middleware screen.[/yellow]",
-            )
-            return True
-        return False
-
     def _can_start(self) -> bool:
         """Shared entry gate for every action: completions ready, not mid-turn,
         PII off. Engine capability (tool use / async) is checked in the worker,
@@ -209,7 +194,7 @@ class ConversationScreen(CapabilityScreen):
         if self._busy:
             self.set_result("result", "[yellow]A turn is already running.[/yellow]")
             return False
-        return not self._pii_blocked()
+        return self.require_pii_off("A conversation turn", CONVERSATION_PII_REASON)
 
     def _engine_gate(self, client, *, need_async: bool = False) -> str | None:
         """A yellow message if the engine can't run a conversation turn, else None.

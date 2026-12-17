@@ -15,6 +15,7 @@ from textual.containers import Container, Horizontal, Vertical
 from textual.widgets import Footer, Label, ListItem, ListView, Select
 
 from .. import call_tags, clipboard, envfile, obs
+from .screens.adk import AdkScreen
 from .screens.base import CapabilityScreen
 from .screens.classification import ClassificationScreen
 from .screens.completions import CompletionsScreen
@@ -33,6 +34,7 @@ from .screens.voice import VoiceScreen
 NAV: tuple[tuple[str, str], ...] = (
     ("Completions", "completions"),
     ("Conversation", "conversation"),
+    ("Google ADK agent", "adk"),
     ("Structured responses", "structured"),
     ("Classification", "classification"),
     ("Embeddings", "embeddings"),
@@ -51,6 +53,7 @@ NO_PICK = ""
 SCREENS: dict[str, type[CapabilityScreen]] = {
     "completions": CompletionsScreen,
     "conversation": ConversationScreen,
+    "adk": AdkScreen,
     "structured": StructuredScreen,
     "classification": ClassificationScreen,
     "embeddings": EmbeddingsScreen,

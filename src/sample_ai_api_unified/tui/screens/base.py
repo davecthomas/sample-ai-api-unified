@@ -5,12 +5,13 @@ capability), the screen's controls, a response region that fills the remaining
 height and scrolls, and a collapsible observability pane. A subclass sets
 ``capability`` and fills in ``compose_body`` with its controls only.
 
-Before a call, a screen checks ``require_text`` for its input and
-``require_ready`` for the engine; each explains in the result pane what is
-missing. ``run_blocking``, ``run_awaitable``, and ``run_streaming`` run the
-call off the UI and report a failure through ``report_error``. A screen that
-streams adds a Stop button (``stop_button``), which ends the stream at its
-next piece.
+Before a call, a screen checks ``require_text`` for its input,
+``require_ready`` for the engine, and ``require_pii_off`` for a call the
+library refuses while PII redaction is on; each explains in the result pane
+what is missing. ``run_blocking``, ``run_awaitable``, and ``run_streaming``
+run the call off the UI and report a failure through ``report_error``. A
+screen that streams adds a Stop button (``stop_button``), which ends the
+stream at its next piece.
 
 Every worker a screen starts runs with the customer and project picked in the
 sidebar as caller tags (``call_tags.bind``), so each library call is tagged
@@ -44,6 +45,9 @@ STOPPED_COST_NOTE = (
     "Stopped streams still bill. The cost event marks this one estimated "
     "(Observability events, below)."
 )
+
+#: Why the library refuses a conversation turn while PII redaction is on.
+CONVERSATION_PII_REASON = "the library cannot redact the turns a conversation replays"
 
 
 class CapabilityScreen(Vertical):
@@ -97,6 +101,20 @@ class CapabilityScreen(Vertical):
             self.set_result("result", f"[yellow]Enter {escape(what)} first.[/yellow]")
             return None
         return text
+
+    def require_pii_off(self, what: str, why: str) -> bool:
+        """False, after saying so, when PII redaction is on: the library
+        refuses ``what`` then, because ``why``."""
+        from ... import middleware_profile
+
+        if not middleware_profile.read_profile().pii.enabled:
+            return True
+        self.set_result(
+            "result",
+            f"[yellow]{escape(what)} is unavailable while PII redaction is on: "
+            f"{escape(why)}. Turn it off on the Middleware screen.[/yellow]",
+        )
+        return False
 
     def selected_engine(self, capability: str = "") -> str:
         """The engine selected for ``capability`` (this screen's by default).

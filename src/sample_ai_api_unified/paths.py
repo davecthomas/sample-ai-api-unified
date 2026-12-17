@@ -22,6 +22,8 @@ VIDEOS_OUTPUT_DIR = Path.cwd() / "generated_videos"
 #: Files that built-in tools return, such as generated images and plots.
 TOOL_FILES_DIR = Path.cwd() / "generated_files"
 LOGS_DIR = Path.cwd() / "logs"
+#: The ADK agent's sessions, kept between runs of the app.
+ADK_SESSIONS_PATH = Path.cwd() / "adk_sessions.db"
 
 # Default location of the local library checkout, used to seed .env.
 LOCAL_LIBRARY_DIR = PROJECT_ROOT.parent / "ai_api_unified"

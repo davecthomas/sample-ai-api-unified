@@ -29,7 +29,8 @@ def _value(item: Any) -> str:
     return str(getattr(item, "value", item))
 
 
-def _usd(amount: Decimal | float | None) -> str:
+def usd(amount: Decimal | float | None) -> str:
+    """A dollar amount to six places, or "unpriced"."""
     return "unpriced" if amount is None else f"${amount:.6f}"
 
 
@@ -37,7 +38,7 @@ def _total(report: Any) -> str:
     """The request's cost, noting the calls it could not price, so a total
     that leaves some out does not read as complete."""
     if report is None:
-        return _usd(None)
+        return usd(None)
     notes = [
         f"{count} {label}"
         for count, label in (
@@ -46,7 +47,7 @@ def _total(report: Any) -> str:
         )
         if count
     ]
-    return _usd(report.total_usd) + (f" ({', '.join(notes)})" if notes else "")
+    return usd(report.total_usd) + (f" ({', '.join(notes)})" if notes else "")
 
 
 #: The cache-write counts on AITokenUsage: Anthropic's 5-minute and 1-hour
@@ -109,7 +110,7 @@ def _builtin_tools(uses: dict[str, int], report: Any) -> str:
     if report is None:
         return text
     if report.builtin_tool_usd:
-        text += f", tool fee {_usd(report.builtin_tool_usd)} in the cost"
+        text += f", tool fee {usd(report.builtin_tool_usd)} in the cost"
     unpriced = sorted(
         {_label(kind) for call in report.calls for kind in call.builtin_tool_unpriced}
     )
@@ -192,7 +193,7 @@ def summary(result: Any, saved: dict[tuple[int, int], Path] | None = None) -> st
     served.append(_total(report))
     details = []
     if result.cache_hit:
-        saved = f", saved {_usd(result.usd_saved)}" if result.usd_saved else ""
+        saved = f", saved {usd(result.usd_saved)}" if result.usd_saved else ""
         details.append(f"response cache hit{saved}")
     # AIPromptResult has no temperature: send_prompt takes none.
     for note in (_thinking(result.thinking), _temperature(getattr(result, "temperature", None))):

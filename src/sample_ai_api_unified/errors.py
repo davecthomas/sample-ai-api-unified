@@ -49,6 +49,8 @@ WARNING = "warning"
 ERROR = "error"
 
 PROVIDERS_HINT = "Check the engine and keys on the Providers screen."
+MISSING_PACKAGE = "A package this call needs is not installed"
+MISSING_PACKAGE_HINT = "Run make setup-local (or make setup-pypi) to install every extra."
 
 
 class AudioDeviceError(RuntimeError):
@@ -179,17 +181,14 @@ _RULES: tuple[tuple[type[BaseException], Callable[[BaseException], CallError]], 
     ),
     (
         AiProviderDependencyUnavailableError,
-        lambda e: CallError(
-            ERROR,
-            "A package this call needs is not installed",
-            str(e),
-            "Run make setup-local (or make setup-pypi) to install every extra.",
-        ),
+        lambda e: CallError(ERROR, MISSING_PACKAGE, str(e), MISSING_PACKAGE_HINT),
     ),
     (
         AiProviderConfigurationError,
         lambda e: CallError(ERROR, "Configuration problem", str(e), PROVIDERS_HINT),
     ),
+    # A library module that needs an extra, such as ai_api_unified.adk.
+    (ImportError, lambda e: CallError(ERROR, MISSING_PACKAGE, str(e), MISSING_PACKAGE_HINT)),
     (AiGuardrailBlockedError, _guardrail),  # type: ignore[arg-type]
     (StructuredOutputValidationError, _structured_invalid),  # type: ignore[arg-type]
     (AiSpeechToTextFallbackError, _speech_to_text),  # type: ignore[arg-type]

@@ -16,6 +16,26 @@ release raises one part of the version:
 
 A change to tests or CI alone raises no version.
 
+## [1.2.0] - 2026-12-17
+
+Moves the app to ai-api-unified 4.18.0 or later, and installs its `adk`
+extra (google-adk).
+
+- A **Google ADK agent** screen runs an ADK `LlmAgent` on the library's
+  `UnifiedLlm`, so each model call the agent makes goes through the
+  completions engine. The agent has a `get_weather` tool. Every turn runs on
+  a new `UnifiedLlm` and `Runner` that read the session from SQLite
+  (`adk_sessions.db`), and the screen opens on the newest stored session, so
+  a conversation goes on after the app restarts. Under each answer, a line
+  from the response's `custom_metadata` names the engine, model, pin or
+  router tier, tokens, and cost. **Stream** uses ADK's SSE streaming, and
+  **Stop** ends it. **Demo** runs a tool turn, then a streamed follow-up that
+  only the stored history can answer. Switches pin the selected model
+  (`ai-api-unified/<engine>:<model>`) and turn off the provider SDK's
+  retries (`provider_options={"retry_policy": "none"}`).
+- A library module that needs an extra the setup lacks shows how to install
+  it, like a missing provider package.
+
 ## [1.1.0] - 2026-12-14
 
 Moves the app to ai-api-unified 4.17.0 or later.

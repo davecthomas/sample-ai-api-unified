@@ -8,6 +8,7 @@ import pytest
 pytest.importorskip("ai_api_unified")
 
 MODULES = (
+    "sample_ai_api_unified.adk_agent",
     "sample_ai_api_unified.audio",
     "sample_ai_api_unified.catalog",
     "sample_ai_api_unified.envfile",
@@ -22,6 +23,7 @@ MODULES = (
     "sample_ai_api_unified.voice_util",
     "sample_ai_api_unified.tui.app",
     "sample_ai_api_unified.tui.fileutil",
+    "sample_ai_api_unified.tui.screens.adk",
     "sample_ai_api_unified.tui.screens.base",
     "sample_ai_api_unified.tui.screens.completions",
     "sample_ai_api_unified.tui.screens.embeddings",

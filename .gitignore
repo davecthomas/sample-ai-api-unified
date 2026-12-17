@@ -8,6 +8,8 @@
 .agents/memory/pending/
 .agents/memory/state/
 .agents/memory/logs/
+# The ADK screen's sessions, kept between runs.
+adk_sessions.db*
 .agents/memory/.auto_bootstrap_running
 
 # sample-ai-api-unified
